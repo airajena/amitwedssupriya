@@ -8,7 +8,7 @@ import letters from './letters.json';
 const LAMP = [0, 0, 41]; // the lamp the guest lights; light spreads outward from here
 const WATER = -1.4;
 const TANK = -78;
-const PAINT = ['#127d7a', '#c23a2a', '#e0971c', '#b72a62', '#35782f', '#1f548f', '#e3c795'];
+const DEULA = '#57463d', SANDSTONE = '#86705d', CHLORITE = '#3d3634', LIME = '#efe5d3', SINDOOR = '#9c2a20', OCHRE = '#a06c3a', CARVED = '#735d4f', LATERITE = '#7d4c38';
 const STONE = '#8f7763', GRANITE = '#6f5f55', GOLD = '#e8a531', MARIGOLD = '#f58a12', YELLOW = '#ffc21a', JASMINE = '#fff3da', LEAF = '#3f8a2e', ROSE = '#c4183c';
 
 let seed = 7;
@@ -25,10 +25,10 @@ class Kit {
     const g = geo.flat ??= geo.index ? geo.toNonIndexed() : geo;
     const m = new T.Matrix4().compose(new T.Vector3(...p), new T.Quaternion().setFromEuler(new T.Euler(...r)), new T.Vector3(...(Array.isArray(s) ? s : [s, s, s]))).premultiply(this.stack.at(-1));
     const nm = new T.Matrix3().getNormalMatrix(m), v = new T.Vector3(), P = g.attributes.position, N = g.attributes.normal;
-    // 0 lime plaster, 1 brass, 2 silk, 3 granite, 4 petals, 5 leaf, 6 elephant hide, 7 palm frond
+    // 0 lime plaster, 1 brass, 2 silk, 3 granite, 4 petals, 5 leaf, 6 elephant hide, 7 palm frond, 8 the names, 9 weathered khondalite, 10 limewash, 12 the temple flag
     const kind = mat === 0 ? (color === STONE || color === GRANITE || color === '#5d4a40' || color === '#c2a78c' ? 3 : color === '#6f6660' || color === '#7a6e67' ? 6 : 0)
       : mat === 2 ? (g.userData.flower ? 4 : geo === BLADE ? (color === '#1d4a35' ? 7 : 5) : 2) : mat;
-    const UV = g.attributes.uv?.array, PA = P.array, NA = N.array, e = m.elements, f = nm.elements;
+    const UV = g.attributes.uv?.array, SH = g.attributes.shade?.array, PA = P.array, NA = N.array, e = m.elements, f = nm.elements;
     const c = new T.Color(color), k = 1 + rnd(-0.09, 0.09), flip = m.determinant() < 0, r0 = c.r * k, g0 = c.g * k, b0 = c.b * k;
     // plain array maths into one block per shape: this loop is most of the load time
     const n = P.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), am = new Float32Array(n * 4);
@@ -38,7 +38,7 @@ class Kit {
       pos[t] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[t + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[t + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       const nx = f[0] * u + f[3] * v + f[6] * w, ny = f[1] * u + f[4] * v + f[7] * w, nz = f[2] * u + f[5] * v + f[8] * w, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       nor[t] = nx / l; nor[t + 1] = ny / l; nor[t + 2] = nz / l;
-      col[t] = r0; col[t + 1] = g0; col[t + 2] = b0;
+      const q = SH ? SH[j] : 1; col[t] = r0 * q; col[t + 1] = g0 * q; col[t + 2] = b0 * q;
       am[i * 4] = kind; am[i * 4 + 1] = glow; if (UV) { am[i * 4 + 2] = UV[j * 2]; am[i * 4 + 3] = UV[j * 2 + 1]; }
     }
     this.parts.push([pos, nor, col, am]);
@@ -89,6 +89,75 @@ const BLADE = (() => { // drooping banana or palm leaf, one unit long
   for (let i = 0; i < p.count; i++) { const z = p.getZ(i), x = p.getX(i); p.setXYZ(i, x * Math.sin(Math.PI * Math.min(1, z * 0.92 + 0.06)) * 0.9, 0.55 * z - 0.95 * z * z - Math.abs(x) * 0.18, z * (1 - 0.18 * z)); }
   g.computeVertexNormals(); return g;
 })();
+
+/* ---------- Odia temple parts: stepped plans lofted through rows of mouldings ---------- */
+// Each face steps out in five bands (rathas) with a deep groove between them. Tags: 0 centre band, 1 middle, 2 corner, 3 groove
+const rathaPlan = (hx, hz, p1, p2, q) => {
+  const side = (h) => {
+    const half = [[0.26 * h, 0, 0], [0.26 * h, -p1 - q, 3], [0.32 * h, -p1 - q, 3], [0.32 * h, -p1, 1], [0.6 * h, -p1, 1], [0.6 * h, -p2 - q, 3], [0.66 * h, -p2 - q, 3], [0.66 * h, -p2, 2]];
+    return [...half.map(([u, o, t]) => [-u, o, t]).reverse(), ...half, [h - p2, -p2, 2]];
+  };
+  const f = side(hx), r = side(hz);
+  return { front: f.map(([u, o, t]) => [u, hz + o, t]), right: r.map(([u, o, t]) => [hx + o, -u, t]), back: f.map(([u, o, t]) => [-u, -hz - o, t]), left: r.map(([u, o, t]) => [-hx - o, u, t]) };
+};
+const round = (plan) => [...plan.front, ...plan.right, ...plan.back, ...plan.left];
+// rings: { y, sx, sz, off, ao }. off pushes the wall outward in metres, ao darkens recesses; both may depend on the band
+const loft = (pts, rings, closed = true) => {
+  const n = pts.length, dir = (i) => { const a = pts[(i + n) % n], b = pts[(i + 1 + n) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
+  const push = pts.map((_, i) => { const a = closed || i ? dir(i - 1) : dir(0), b = closed || i < n - 1 ? dir(i) : a; return Math.abs(a[0] * b[0] + a[1] * b[1]) > 0.5 ? a : [a[0] + b[0], a[1] + b[1]]; });
+  const val = (v, t, d) => (typeof v === 'function' ? v(t) : v ?? d);
+  const at = rings.map((r) => pts.map(([x, z, t], i) => { const o = val(r.off, t, 0); return [x * (r.sx ?? 1) + push[i][0] * o, r.y, z * (r.sz ?? r.sx ?? 1) + push[i][1] * o, val(r.ao, t, 1) * (t === 3 ? 0.36 : 1)]; }));
+  const pos = [], shade = [], put = (v) => { pos.push(v[0], v[1], v[2]); shade.push(v[3]); };
+  for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < (closed ? n : n - 1); i++) { const k = (i + 1) % n, a = at[j][i], b = at[j][k], c = at[j + 1][i], d = at[j + 1][k]; [a, b, d, a, d, c].forEach(put); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('shade', new T.BufferAttribute(new Float32Array(shade), 1)); g.computeVertexNormals(); return g;
+};
+// the wall below a roof: five base mouldings, two storeys with a belt between, and a stacked cornice
+const wallRings = (h, k = 1) => [[0, 0.5], [0.45, 0.5], [0.5, 0.28, 0.45], [0.6, 0.42], [0.85, 0.42], [0.92, 0.18, 0.45], [1.02, 0.34], [1.25, 0.34], [1.32, 0.1, 0.45], [1.42, 0.26], [1.65, 0.26], [1.7, 0, 0.5], [1.95, 0], [3.7, 0], [3.9, 0, 0.7], [4, 0.2], [4.2, 0.2], [4.25, 0.04, 0.45], [4.35, 0.2], [4.55, 0.2], [4.6, 0, 0.5], [4.85, 0], [6.35, 0], [6.6, 0, 0.6], [6.7, 0.16], [6.9, 0.16], [6.95, 0.04, 0.45], [7.05, 0.26], [7.25, 0.26], [7.3, 0.1, 0.45], [7.4, 0.4], [7.7, 0.4], [7.9, 0.1, 0.6]]
+  .map(([y, off, ao = 1]) => ({ y: y * h / 7.9, off: off * k, ao }));
+// a pidha roof: flat eaves stacked into a pyramid, in one or two storeys with a recessed band between
+const pidhaRings = (hx, hz, tx, tz, y0, y1, storeys, gap = 0.9) => {
+  const n = storeys.reduce((a, b) => a + b), h = (y1 - y0 - gap * (storeys.length - 1)) / n, out = [], tiers = []; let y = y0, i = 0;
+  const e = Math.min(0.62, h * 0.95);
+  const add = (Y, inset, u, ao) => out.push({ y: Y, sx: (hx + (tx - hx) * u - inset) / hx, sz: (hz + (tz - hz) * u - inset) / hz, ao });
+  storeys.forEach((count, s) => {
+    for (let c = 0; c < count; c++, i++) {
+      const u = i / n; tiers.push({ y: y + h * 0.62, u });
+      add(y, e, u, 0.3); add(y + h * 0.1, 0.1, u, 0.55); add(y + h * 0.16, 0, u, 0.95); add(y + h * 0.56, 0, u, 1.05); add(y + h * 0.66, 0.07, u, 1); add(y + h, e, (i + 1) / n, 0.5); y += h;
+    }
+    if (s < storeys.length - 1) { add(y + 0.04, e + 0.25, i / n, 0.35); add(y + gap, e + 0.25, i / n, 0.35); y += gap; }
+  });
+  return { rings: out, tiers };
+};
+const ribbed = (pts, ribs, depth, seg = LOW ? 4 : 6) => { // a lathe with vertical ribs, for the crowning amla
+  const g = new T.LatheGeometry(pts.map(([x, y]) => new T.Vector2(x, y)), ribs * seg), p = g.attributes.position, sh = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), k = Math.sqrt(Math.abs(Math.sin(Math.atan2(x, z) * ribs / 2))), m = r > 0.5 ? 1 - depth * (1 - k) : 1; p.setX(i, x * m); p.setZ(i, z * m); sh[i] = r > 0.5 ? 0.5 + 0.5 * k : 1; }
+  g.setAttribute('shade', new T.BufferAttribute(sh, 1)); g.computeVertexNormals(); return g;
+};
+const AMLA = ribbed([[0.6, 0], [0.8, 0.01], [0.93, 0.07], [0.99, 0.16], [1, 0.24], [0.97, 0.33], [0.88, 0.41], [0.74, 0.46], [0.6, 0.47]], 40, 0.075);
+const SMALL_AMLA = ribbed([[0.6, 0], [0.93, 0.07], [1, 0.24], [0.88, 0.41], [0.6, 0.47]], 16, 0.1, 3);
+const SMALL_KALASHA = lathe([[0.5, 0], [0.54, 0.09], [0.26, 0.2], [0.66, 0.54], [0.42, 0.88], [0.34, 1.03], [0.15, 1.2], [0, 1.6]], 10);
+const KHAPURI = lathe([[0.84, 0], [0.86, 0.04], [0.8, 0.1], [0.72, 0.2], [0.6, 0.29], [0.44, 0.35], [0.34, 0.37], [0.32, 0.44], [0.38, 0.47], [0.36, 0.52], [0, 0.53]], 40);
+const KALASHA = lathe([[0.5, 0], [0.56, 0.05], [0.52, 0.1], [0.28, 0.15], [0.25, 0.22], [0.42, 0.3], [0.62, 0.44], [0.68, 0.6], [0.62, 0.76], [0.42, 0.88], [0.24, 0.94], [0.36, 1.0], [0.36, 1.05], [0.18, 1.1], [0.13, 1.2], [0.17, 1.27], [0.06, 1.42], [0, 1.6]], 22);
+const CHAKRA = mergeGeometries([ // the eight-spoked Nilachakra
+  new T.TorusGeometry(0.78, 0.055, 8, 48), new T.TorusGeometry(0.66, 0.022, 6, 48), new T.TorusGeometry(0.24, 0.04, 8, 24), new T.CylinderGeometry(0.13, 0.13, 0.16, 16).rotateX(Math.PI / 2),
+  ...Array.from({ length: 8 }, (_, i) => new T.CylinderGeometry(0.024, 0.036, 0.6, 6).translate(0, 0.46, 0).rotateZ(i * Math.PI / 4)),
+  ...Array.from({ length: 8 }, (_, i) => new T.SphereGeometry(1, 8, 6).scale(0.075, 0.13, 0.035).translate(0, 0.91, 0).rotateZ(i * Math.PI / 4)),
+  ...Array.from({ length: 8 }, (_, i) => new T.SphereGeometry(0.04, 6, 5).translate(0, 0.86, 0).rotateZ((i + 0.5) * Math.PI / 4)),
+]);
+const FLAG = (() => { const g = new T.PlaneGeometry(1, 1, 18, 4).translate(0.5, 0, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1 - p.getX(i) * 0.94) - p.getX(i) * 0.12); return g; })();
+// the curved tower. Every course of stone is a moulding, and each storey of the corner bands ends in a small ribbed cushion
+const CURVE = (t) => 1 - 0.085 * t - 0.075 * t * t - 0.15 * t ** 6;
+const rekha = (plan, y0, y1, courses, storeys, k) => {
+  const rings = [], H = y1 - y0;
+  for (let c = 0; c < courses; c++) {
+    const a = c / courses, h = H / courses, y = y0 + a * H, s = (Y) => CURVE((Y - y0) / H), per = courses / storeys, last = Math.floor(c % per) === Math.floor(per) - 1, first = Math.floor(c % per) === 0;
+    const out = (t) => k * (t === 3 ? 0 : t === 2 ? (last ? 0.34 : first ? -0.08 : 0.06) : t === 1 ? (last ? 0.16 : c % 4 === 3 ? 0.1 : 0.04) : c % 5 === 4 ? 0.14 : 0.04), groove = (t) => k * (t === 3 ? 0 : t === 2 && (last || first) ? -0.14 : -0.02);
+    for (const [f, off, ao] of [[0, groove, (t) => (t === 2 && (last || first) ? 0.4 : 0.76)], [0.2, out, 0.95], [0.78, out, 1.04], [0.96, groove, 0.82]]) rings.push({ y: y + h * f, sx: s(y + h * f), off, ao });
+  }
+  const top = CURVE(1); rings.push({ y: y1, sx: top, ao: 0.8 }, { y: y1 + 0.3 * k, sx: top * 0.99 }, { y: y1 + 0.75 * k, sx: top * 0.86 }, { y: y1 + 0.9 * k, sx: top * 0.5, ao: 0.4 });
+  return loft(round(plan), rings);
+};
+const SPIRE = rekha({ front: [[-0.3, 1, 0], [0.3, 1, 0], [0.3, 0.9, 1], [0.9, 0.9, 2]], right: [[0.9, 0.3, 1], [1, 0.3, 0], [1, -0.3, 0], [0.9, -0.3, 1], [0.9, -0.9, 2]], back: [[-0.9, -0.9, 2]], left: [[-0.9, 0.9, 2], [-0.3, 0.9, 1]] }, 0, 2.7, LOW ? 6 : 9, 3, 0.1); // the small copies that climb the tower
 
 const petalRing = (n, r, y, len, wid, tilt) => Array.from({ length: n }, (_, i) => {
   const g = new T.SphereGeometry(1, 7, 5); g.scale(wid, 0.018, len / 2); g.translate(0, 0, len / 2); g.rotateX(-tilt); g.translate(0, y, r); g.rotateY((i / n) * Math.PI * 2); return g;
@@ -141,62 +210,129 @@ export function createWorld(canvas, { small, calm }) {
       flame(set, ...at(k, [x + Math.cos(a) * 0.36 * s, y + 1.3 * s, z + Math.sin(a) * 0.36 * s]), size);
     }
   };
-  /* ---------- Gopuram: painted tower, tier on tier of shrines and figures ---------- */
-  const gopuram = (k, set, tiers, bulbs) => {
-    const W = 17, D = 9, gate = 2.3;
+  /* ---------- Shree Jagannath temple, after the one at Puri ---------- */
+  // amla, bell and water pot: what stands on every Odia roof. Returns the height of the tip
+  const crown = (k, x, y, z, r, { neck = LIME, amla = LIME, pot = OCHRE, potMat = 9, posts = 0, band = true } = {}) => {
+    const white = amla === LIME ? 10 : 9, n = r * 0.34;
+    k.add(CYL, neck, [x, y, z], [r * 0.66, n * 1.15, r * 0.66], [0, 0, 0], neck === LIME ? 10 : 9);
+    for (let i = 0; i < posts; i++) { const a = (i / posts) * Math.PI * 2; k.add(i % 4 ? OCT : FIGURE, i % 4 ? LIME : SANDSTONE, [x + Math.sin(a) * r * 0.79, y, z + Math.cos(a) * r * 0.79], i % 4 ? [r * 0.03, n * 1.1, r * 0.03] : [n * 0.75, n * 0.8, n * 0.75], [0, a, 0], i % 4 ? 10 : 9); }
+    k.add(AMLA, amla, [x, y + n, z], r, [0, 0, 0], white); k.add(KHAPURI, amla, [x, y + n + r * 0.46, z], r * 0.92, [0, 0, 0], white);
+    if (band) { k.add(new T.TorusGeometry(0.805, 0.018, 6, 48).rotateX(Math.PI / 2), SINDOOR, [x, y + n + r * 0.5, z], r, [0, 0, 0], 0); k.add(new T.TorusGeometry(0.62, 0.012, 6, 40).rotateX(Math.PI / 2), SINDOOR, [x, y + n + r * 0.69, z], r, [0, 0, 0], 0); }
+    k.add(KALASHA, pot, [x, y + n + r * 0.94, z], r * 0.42, [0, 0, 0], potMat);
+    return y + n + r * 0.94 + r * 0.42 * 1.5;
+  };
+  const chakra = (k, x, y, z, r, flag) => { // wheel and Patitapabana flag
+    k.add(CYL, '#8f7a52', [x, y - r * 0.5, z], [r * 0.05, r * 0.6, r * 0.05], [0, 0, 0], 1); k.add(CHAKRA, '#a9a08c', [x, y + r, z], r, [0, 0, 0], 1);
+    k.add(CYL, '#8f7a52', [x, y + r * 1.8, z], [r * 0.03, r * 1.5, r * 0.03], [0, 0, 0], 1); k.add(FLAG, '#e8b21a', [x, y + r * 2.75, z], [flag, flag * 0.36, 1], [0, 0, 0], 12);
+  };
+  const finial = (k, x, y, z, s) => { k.add(CYL, LIME, [x, y, z], [0.42 * s, 0.4 * s, 0.42 * s], [0, 0, 0], 10); k.add(SMALL_AMLA, LIME, [x, y + 0.36 * s, z], 0.56 * s, [0, 0, 0], 10); k.add(SMALL_KALASHA, OCHRE, [x, y + 0.6 * s, z], 0.4 * s, [0, 0, 0], 9); };
+  // stacked eaves with a small red stud on each corner, as on the halls at Puri
+  const pidha = (k, x, z, hx, hz, tx, tz, y0, y1, storeys, color, mat, studs = true) => k.in([x, 0, z], [0, 0, 0], 1, () => {
+    const m = Math.min(1, hz / 6), plan = rathaPlan(hx, hz, 0.42 * m, 0.8 * m, 0.22 * m), { rings, tiers } = pidhaRings(hx, hz, tx, tz, y0, y1, storeys);
+    k.add(loft(round(plan), rings), color, [0, 0, 0], 1, [0, 0, 0], mat);
+    if (studs) for (const { y, u } of tiers) for (const [px, pz, t] of round(plan)) if (t < 3) k.add(TAPER, SINDOOR, [px * (hx + (tx - hx) * u - 0.17) / hx, y, pz * (hz + (tz - hz) * u - 0.17) / hz], [0.11, 0.12, 0.11], [0, 0, 0], 0);
+    k.add(BOX, color, [0, y1 - 0.12, 0], [tx * 1.96, 0.2, tz * 1.96], [0, 0, 0], mat);
+  });
+  const niche = (k, x, y, z, turn, w, h, i) => k.in([x, y, z], [0, turn, 0], 1, () => { // a carved figure in its own small temple
+    k.add(BOX, '#241c19', [0, 0, 0], [w * 0.66, h * 0.72, 0.1], [0, 0, 0], 9); k.add(FIGURE, SANDSTONE, [0, h * 0.04, 0.1], [w * 0.72, h * 0.5, w * 0.42], [0, i % 2 ? 0.25 : -0.25, 0], 9);
+    for (const s of [-1, 1]) k.add(OCT, DEULA, [s * w * 0.4, 0, 0.08], [w * 0.075, h * 0.72, w * 0.075], [0, 0, 0], 9);
+    for (let t = 0; t < 3; t++) k.add(TAPER, SANDSTONE, [0, h * (0.72 + t * 0.07), 0.04], [w * (1.06 - t * 0.24), h * 0.055, 0.42 - t * 0.08], [0, 0, 0], 9); k.add(KUTA, SANDSTONE, [0, h * 0.93, 0.05], [w * 0.26, h * 0.13, w * 0.22], [0, 0, 0], 9);
+  });
+
+  // Singhadwara, the lion gate: dark carved stone, a planet lintel over the door, a pillared band and a stepped roof
+  const singhadwara = (k, set, bulbs) => {
+    const gate = 2.3, D = 4.5, H = 7.6;
+    const front = [[gate, D, 0], [3.55, D, 0], [3.55, D - 0.45, 3], [3.8, D - 0.45, 3], [3.8, D - 0.1, 1], [5.1, D - 0.1, 1], [5.1, D - 0.6, 3], [5.35, D - 0.6, 3], [5.35, D - 0.25, 2], [6.4, D - 0.25, 2]];
+    const flank = [[6.4, 2.6, 2], [6, 2.6, 3], [6, 2.3, 3], [6.5, 2.3, 0]], half = [...front, ...flank], pts = [...half, ...half.map(([x, z, t]) => [x, -z, t]).reverse()];
+    const wall = loft(pts, wallRings(H, 0.62));
     for (const s of [-1, 1]) {
-      const cx = s * (gate + (W / 2 - gate) / 2), w = W / 2 - gate;
-      k.add(BOX, GRANITE, [cx, 0, 0], [w + 0.5, 0.9, D + 0.7]); k.add(BOX, STONE, [cx, 0.9, 0], [w + 0.2, 0.35, D + 0.35]); k.add(BOX, GRANITE, [cx, 1.25, 0], [w, 5.9, D]);
+      k.in([0, 0, 0], [0, 0, 0], [s, 1, 1], () => k.add(wall, SANDSTONE, [0, 0, 0], 1, [0, 0, 0], 9));
       for (const z of [-1, 1]) {
-        for (let i = 0; i < 5; i++) { const x = s * (gate + 0.35 + i * ((w - 0.7) / 4)); k.add(OCT, STONE, [x, 1.25, z * (D / 2 + 0.08)], [0.2, 5, 0.2]); k.add(TAPER, STONE, [x, 6.3, z * (D / 2 + 0.1)], [0.75, 0.6, 0.7], [Math.PI, 0, 0]); k.add(BOX, STONE, [x, 1.25, z * (D / 2 + 0.08)], [0.55, 0.7, 0.4]); }
-        for (let i = 0; i < 2; i++) { const x = s * (gate + 0.35 + (i * 2 + 1) * ((w - 0.7) / 4)); k.add(BOX, '#3a2a26', [x, 2, z * (D / 2)], [0.8, 3, 0.1]); k.add(FIGURE, PAINT[(i + 2 + s) % 7], [x, 2.05, z * (D / 2 + 0.15)], [1.25, 1.75, 1]); k.add(KUDU, GOLD, [x, 4.6, z * (D / 2) - 0.05], [1.1, 0.8, 0.9], [0, 0, 0], 1); }
-        k.add(BOX, GOLD, [s * (gate + 0.08), 0, z * (D / 2 + 0.05)], [0.22, 6.5, 0.3], [0, 0, 0], 1);
+        const turn = z > 0 ? 0 : Math.PI;
+        niche(k, s * 4.45, 1.8, z * (D - 0.06), turn, 1.15, 2.05, 0); niche(k, s * 5.85, 1.8, z * (D - 0.2), turn, 0.85, 2.05, 1); niche(k, s * 4.45, 4.55, z * (D - 0.06), turn, 1.05, 1.75, 1); niche(k, s * 5.85, 4.55, z * (D - 0.2), turn, 0.8, 1.75, 0);
+        // door frame: three carved bands stepping back into the opening
+        [[3.18, 0.3, 0.16], [2.82, 0.34, 0.28], [2.44, 0.34, 0.4]].forEach(([x, w, d], i) => { k.add(BOX, i === 1 ? SANDSTONE : CHLORITE, [s * x, 0, z * (D + d / 2)], [w, 6.35, d], [0, 0, 0], 9); for (let j = 0; j < 15; j++) k.add(i === 1 ? KUTA : BEAD, i === 1 ? OCHRE : SANDSTONE, [s * x, 0.5 + j * 0.39, z * (D + d)], i === 1 ? [0.2, 0.26, 0.09] : [0.09, 0.13, 0.04], [0, 0, 0], 9); });
       }
+      for (const z of [-1, 0, 1]) niche(k, s * 6.42, 4.55, z * 1.5, s * Math.PI / 2, 0.95, 1.75, z + 1);
     }
-    k.add(BOX, GRANITE, [0, 6.4, 0], [gate * 2 + 0.4, 0.8, D]); for (const z of [-1, 1]) k.add(BOX, GOLD, [0, 6.35, z * (D / 2 + 0.05)], [gate * 2 + 0.4, 0.18, 0.3], [0, 0, 0], 1);
-    for (let i = 0; i < 4; i++) k.add(BOX, STONE, [0, 6.1, (i - 1.5) * 2.2], [gate * 2, 0.32, 0.45]);
-    let y = 7.15, w = W, d = D;
-    for (let i = 0; i < tiers; i++) {
-      const h = 3.5 - i * 0.17, W2 = w - 1.45, D2 = d - 0.85;
-      // cornice with kudu arches and a string of lamps
-      k.add(LEDGE, PAINT[(i + 5) % 7], [0, y, 0], [w + 0.7, 0.22, d + 0.7]); k.add(TAPER, STONE, [0, y + 0.22, 0], [w + 0.8, 0.34, d + 0.8]); k.add(BOX, PAINT[(i + 1) % 7], [0, y + 0.5, 0], [w - 0.1, 0.16, d - 0.1]);
-      for (const z of [-1, 1]) {
-        const n = Math.round(w / 1.05);
-        for (let j = 0; j < n; j++) k.add(KUDU, j % 2 ? GOLD : PAINT[(i + j) % 7], [-w / 2 + (j + 0.5) * (w / n), y + 0.2, z * (d / 2 + 0.33) - 0.1], [0.5, 0.45, 0.7], [0, 0, 0], j % 2);
-        for (let j = 0; j <= bulbs; j++) flame(set, ...at(k, [-w / 2 - 0.35 + (j / bulbs) * (w + 0.7), y + 0.16, z * (d / 2 + 0.5)]), 0.34, 0);
-      }
-      for (const x of [-1, 1]) for (let j = 1; j < bulbs / 2; j++) flame(set, ...at(k, [x * (w / 2 + 0.45), y + 0.16, -d / 2 + (j / (bulbs / 2)) * d]), 0.34, 0);
-      // wall, central window, shrines
-      const by = y + 0.62; k.add(TAPER, '#c9a98a', [0, by, 0], [W2 - 0.5, h - 0.55, D2 - 0.4]);
-      for (const z of [-1, 1]) {
-        const f = z * (D2 / 2);
-        k.add(BOX, '#1c0a08', [0, by + 0.1, f - z * 0.12], [1.35 - i * 0.07, h * 0.62, 0.3]); k.add(BOX, '#ffb54a', [0, by + 0.12, f - z * 0.02], [0.95 - i * 0.05, h * 0.5, 0.12], [0, 0, 0], 0, 1.3);
-        for (const s of [-1, 1]) { k.add(OCT, PAINT[i % 7], [s * (0.85 - i * 0.04), by, f + z * 0.1], [0.13, h * 0.68, 0.13]); k.add(FIGURE, PAINT[(i + 3 + s) % 7], [s * (1.32 - i * 0.05), by, f + z * 0.16], [1.25, h * 0.52, 1.1]); }
-        k.add(SHALA, PAINT[(i + 3) % 7], [0, by + h * 0.68, f - z * 0.05], [2.5 - i * 0.12, h * 0.36, 1.1]); k.add(KALASAM, GOLD, [0, by + h * 1.02, f - z * 0.05], 0.36, [0, 0, 0], 1);
-        const span = W2 / 2 - 1.9 + i * 0.05, n = Math.max(2, Math.round(span / 1.12));
-        for (const s of [-1, 1]) for (let j = 0; j < n; j++) {
-          const x = s * (1.95 + (j + 0.5) * (span / n)), a = (j + i) % 2, c = PAINT[(i * 2 + j) % 7];
-          k.add(BOX, c, [x, by, f - z * 0.1], [0.62, h * 0.56, 0.62]); k.add(BOX, STONE, [x, by + h * 0.54, f - z * 0.08], [0.88, 0.13, 0.84]);
-          if (a) k.add(KUTA, PAINT[(i + j + 4) % 7], [x, by + h * 0.58, f - z * 0.05], [0.78, h * 0.32, 0.78]); else k.add(SHALA, PAINT[(i + j + 2) % 7], [x, by + h * 0.58, f - z * 0.05], [0.86, h * 0.27, 0.72]);
-          k.add(FIGURE, PAINT[(j * 3 + i + 1) % 7], [x, by + 0.02, f + z * 0.3], [0.95, h * 0.42, 0.8]);
-          k.add(FIGURE, PAINT[(j + i * 3 + 5) % 7], [x + s * span / n / 2, by, f + z * 0.08], [0.8, h * 0.36, 0.7]);
-        }
-      }
-      for (const x of [-1, 1]) for (let j = 0, n = Math.max(2, Math.round(D2 / 1.3)); j < n; j++) { const z = -D2 / 2 + (j + 0.5) * (D2 / n), f = x * (W2 / 2 - 0.1); k.add(BOX, PAINT[(i + j) % 7], [f, by, z], [0.62, h * 0.56, 0.7]); k.add(j % 2 ? KUTA : SHALA, PAINT[(i + j + 3) % 7], [f, by + h * 0.56, z], [0.8, h * 0.3, 0.8], [0, j % 2 ? 0 : Math.PI / 2, 0]); k.add(FIGURE, PAINT[(i + j + 5) % 7], [f + x * 0.4, by, z], [0.9, h * 0.42, 0.9]); }
-      y += h; w = W2; d = D2;
+    k.add(BOX, CHLORITE, [0, 6.35, 0], [gate * 2 + 0.6, 1.3, D * 2], [0, 0, 0], 9); for (let i = 0; i < 4; i++) k.add(BOX, SANDSTONE, [0, 6.1, (i - 1.5) * 2.2], [gate * 2, 0.32, 0.45], [0, 0, 0], 9);
+    for (const z of [-1, 1]) { // the nine planets sit above every Odia door
+      k.add(BOX, SANDSTONE, [0, 6.35, z * (D + 0.24)], [6.9, 0.22, 0.56], [0, 0, 0], 9); k.add(BOX, CHLORITE, [0, 6.57, z * (D + 0.16)], [6.7, 0.95, 0.36], [0, 0, 0], 9); k.add(BOX, SANDSTONE, [0, 7.5, z * (D + 0.26)], [7, 0.16, 0.6], [0, 0, 0], 9);
+      for (let i = 0; i < 9; i++) { const x = (i - 4) * 0.72; k.add(FIGURE, OCHRE, [x, 6.62, z * (D + 0.38)], [0.85, 0.62, 0.6], [0, 0, 0], 9); for (const e of [-1, 1]) k.add(OCT, SANDSTONE, [x + e * 0.33, 6.57, z * (D + 0.36)], [0.035, 0.9, 0.035], [0, 0, 0], 9); }
     }
-    // barrel roof with its row of gold pots
-    k.add(TAPER, '#c9a98a', [0, y, 0], [w, 0.9, d]); k.add(LEDGE, PAINT[1], [0, y + 0.8, 0], [w + 0.5, 0.25, d + 0.5]);
-    const R = d * 1.05; k.add(SHALA, PAINT[0], [0, y + 1.05, 0], [w * 1.02, R, R]);
-    for (let i = 0; i < 8; i++) k.add(SHALA, i % 2 ? GOLD : PAINT[3], [-w * 0.47 + i * (w * 0.94 / 7), y + 1.03, 0], [0.16, R * 1.025, R * 1.035], [0, 0, 0], i % 2);
-    for (const s of [-1, 1]) { k.add(SHALA, GOLD, [s * w * 0.53, y + 1.02, 0], [0.18, R * 1.14, R * 1.18], [0, 0, 0], 1); k.add(SHALA, PAINT[1], [s * w * 0.55, y + 1.1, 0], [0.18, R * 0.86, R * 0.86]); k.add(FIGURE, GOLD, [s * w * 0.57, y + 1.15, 0], [1.3, R * 0.55, 1.6], [0, 0, 0], 1); }
-    for (const z of [-1, 1]) for (let i = 0; i < 5; i++) k.add(KUDU, i === 2 ? GOLD : PAINT[(i + 2) % 7], [(i - 2) * w * 0.2, y + 1.15, z * R * 0.5 - 0.1], [i === 2 ? 1.3 : 0.8, i === 2 ? 1.5 : 0.95, 0.8], [0, 0, 0], i === 2 ? 1 : 0);
-    for (let i = 0; i < 7; i++) { const x = (i - 3) * (w * 0.92 / 6.4); k.add(KALASAM, '#ffc447', [x, y + 1.0 + R, 0], 0.95, [0, 0, 0], 1); flame(set, ...at(k, [x, y + 2.65 + R, 0]), 0.5, 0); }
+    const eave = rathaPlan(6.9, 5, 0.2, 0.42, 0.16);
+    k.add(loft(round(eave), [{ y: 7.6, sx: 0.9, ao: 0.3 }, { y: 7.72, off: 0.12, ao: 0.7 }, { y: 7.95, off: 0.12, ao: 1.05 }, { y: 8.12, off: 0, ao: 1 }, { y: 8.3, sx: 0.88, ao: 0.6 }]), SANDSTONE, [0, 0, 0], 1, [0, 0, 0], 9);
+    k.add(BOX, '#2b211d', [0, 8.1, 0], [10.4, 1.3, 7], [0, 0, 0], 9);
+    for (const z of [-1, 1]) for (let i = 0; i < 13; i++) { const x = (i - 6) * 0.88; if (Math.abs(x) > 1.2) k.add(i % 2 ? OCT : FIGURE, i % 2 ? SANDSTONE : OCHRE, [x, 8.15, z * 3.95], i % 2 ? [0.13, 1.2, 0.13] : [0.95, 0.82, 0.8], [0, 0, 0], 9); }
+    for (const s of [-1, 1]) for (let i = 0; i < 8; i++) k.add(i % 2 ? OCT : FIGURE, i % 2 ? SANDSTONE : OCHRE, [s * 5.6, 8.15, (i - 3.5) * 0.9], i % 2 ? [0.13, 1.2, 0.13] : [0.95, 0.82, 0.8], [0, s * Math.PI / 2, 0], 9);
+    for (const z of [-1, 1]) { k.add(CYL, CHLORITE, [0, 8.75, z * 4.2], [1.08, 0.3, 1.08], [z * Math.PI / 2, 0, 0], 9); k.add(CHAKRA, OCHRE, [0, 8.75, z * 4.56], [1.05, 1.05, 1.2], [0, 0, 0], 1); }
+    pidha(k, 0, 0, 6.7, 4.9, 2.5, 2.2, 9.35, 12.5, [5], LIME, 10);
+    const tip = crown(k, 0, 12.4, 0, 1.75, { pot: '#ffc447', potMat: 1 }); k.add(CYL, '#8f7a52', [0, tip - 0.3, 0], [0.035, 1.9, 0.035], [0, 0, 0], 1); k.add(FLAG, '#e8b21a', [0, tip + 1.15, 0], [2.1, 0.85, 1], [0, 0, 0], 12);
+    for (const z of [-1, 1]) for (let j = 0; j <= bulbs; j++) flame(set, ...at(k, [-6.4 + (j / bulbs) * 12.8, 7.62, z * 5.12]), 0.3, 0);
   };
 
+  // The temple itself stands over the hall the guest walks through: two white halls, then the great tower
+  const HALLS = [{ z: -10.6, hz: 5.7, top: 13.2, tx: 4.6, tz: 3.1, r: 3, storeys: [4, 3] }, { z: -21.6, hz: 5.7, top: 15.6, tx: 4.9, tz: 3.5, r: 3.5, storeys: [5, 4] }], TOWER = { z: -38.6, h: 11.6, base: 11.4, top: 39.4 };
+  const mandira = (k, set) => {
+    const wall = rathaPlan(10.8, 5.7, 0.35, 0.7, 0.35), base = rathaPlan(TOWER.h, TOWER.h, 0.6, 1.2, 0.65), door = 3.1;
+    const clad = [ // the outside of the hall, open where the guest goes in and out
+      [HALLS[0].z, loft([[door, 5.35, 1], ...wall.front.filter(([x]) => x > door + 0.3), ...wall.right], wallRings(7.9), false), SANDSTONE],
+      [HALLS[1].z, loft(wall.right, wallRings(7.9), false), SANDSTONE],
+      [TOWER.z, loft([...base.right, ...base.back.filter(([x]) => x > door + 0.3), [door, -TOWER.h + 0.6, 1]], wallRings(TOWER.base), false), DEULA],
+    ];
+    for (const s of [-1, 1]) {
+      for (const [z, g, color] of clad) k.in([0, 0, z], [0, 0, 0], [s, 1, 1], () => k.add(g, color, [0, 0, 0], 1, [0, 0, 0], 9));
+      for (const { z } of HALLS) for (const [u, d] of [[0, 0], [-2.6, 0.35], [2.6, 0.35], [-4.4, 0.7], [4.4, 0.7]]) for (const y of [1.85, 4.75]) niche(k, s * (10.82 - d), y, z + u, s * Math.PI / 2, u ? 1.1 : 1.7, 1.75, u > 0 ? 1 : 0);
+      for (const [u, d] of [[-5.3, 0.6], [5.3, 0.6], [-9, 1.2], [9, 1.2]]) for (const y of [2.7, 6.9]) niche(k, s * (TOWER.h + 0.02 - d), y, TOWER.z + u, s * Math.PI / 2, 1.8, 2.5, u > 0 ? 1 : 0);
+      for (const [x, d] of [[5.3, 0.6], [9, 1.2]]) for (const y of [2.7, 6.9]) niche(k, s * x, y, TOWER.z - TOWER.h - 0.02 + d, Math.PI, 1.8, 2.5, x > 5 ? 1 : 0);
+      // the side shrine that leans against each flank of the tower
+      k.in([s * (TOWER.h + 1.1), 0, TOWER.z], [0, s * Math.PI / 2, 0], 1, () => {
+        k.add(loft(round(rathaPlan(2.6, 1.7, 0.12, 0.24, 0.1)), wallRings(5.2, 0.5)), SANDSTONE, [0, 0, 0], 1, [0, 0, 0], 9); k.add(BOX, '#1c1411', [0, 0.9, 1.66], [1.5, 2.9, 0.12], [0, 0, 0], 9); k.add(BOX, '#ffb54a', [0, 1, 1.7], [1.05, 2.4, 0.08], [0, 0, 0], 0, 0.7);
+        pidha(k, 0, 0, 2.95, 2.1, 1.1, 0.95, 5.1, 7.5, [5], LIME, 10, false); crown(k, 0, 7.4, 0, 1.15);
+      });
+    }
+    // over the way out: lintel, planets and a stepped porch roof
+    k.add(BOX, DEULA, [0, 6.7, TOWER.z - TOWER.h + 0.75], [door * 2 + 0.8, 4.7, 0.8], [0, 0, 0], 9); k.add(BOX, SANDSTONE, [0, 6.6, TOWER.z - TOWER.h + 0.1], [7.2, 1.1, 0.7], [0, 0, 0], 9); for (let i = 0; i < 9; i++) k.add(FIGURE, OCHRE, [(i - 4) * 0.74, 6.75, TOWER.z - TOWER.h - 0.3], [0.9, 0.66, 0.6], [0, 0, 0], 9);
+    pidha(k, 0, TOWER.z - TOWER.h, 4.3, 1.9, 1.6, 0.9, 7.8, 10.6, [5], LIME, 10, false); crown(k, 0, 10.5, TOWER.z - TOWER.h, 1.25);
+
+    for (const { z, hz, top, tx, tz, r, storeys } of HALLS) {
+      pidha(k, 0, z, 11.15, hz + 0.35, tx, tz, 7.9, top, storeys, LIME, 10);
+      // small figures and posts in the recessed band, and finials round the bell
+      const n = storeys[0] + storeys[1], h = (top - 7.9 - 0.9) / n, y = 7.9 + storeys[0] * h, u = storeys[0] / n, x0 = 11.15 + (tx - 11.15) * u - 0.95, z0 = hz + 0.35 + (tz - hz - 0.35) * u - 0.95;
+      for (const s of [-1, 1]) { for (let i = 0; i < 11; i++) { const x = (i / 10 - 0.5) * 2 * (x0 - 0.9); k.add(i % 2 ? FIGURE : OCT, i % 2 ? OCHRE : LIME, [x, y, z + s * (z0 + 0.12)], i % 2 ? [0.8, 0.62, 0.7] : [0.13, 0.9, 0.13], [0, s > 0 ? 0 : Math.PI, 0], i % 2 ? 9 : 10); } for (let i = 0; i < 7; i++) { const q = (i / 6 - 0.5) * 2 * (z0 - 0.6); k.add(i % 2 ? FIGURE : OCT, i % 2 ? OCHRE : LIME, [s * (x0 + 0.12), y, z + q], i % 2 ? [0.8, 0.62, 0.7] : [0.13, 0.9, 0.13], [0, s * Math.PI / 2, 0], i % 2 ? 9 : 10); } }
+      for (const sx of [-1, 0, 1]) for (const sz of [-1, 0, 1]) if (sx || sz) finial(k, sx * (tx - 0.5), top, z + sz * (tz - 0.4), 0.95);
+      crown(k, 0, top, z, r);
+      for (let i = 0; i <= 26; i++) { const q = i / 26 - 0.5; for (const s of [-1, 1]) flame(set, s * 11.2, 7.95, z + q * hz * 2, 0.3, 0); if (z > -12) flame(set, q * 22, 7.95, z + hz + 0.45, 0.3, 0); }
+    }
+
+    // bada deula: the curved tower
+    k.in([0, 0, TOWER.z], [0, 0, 0], 1, () => {
+      const { h, base: y0, top: y1 } = TOWER, H = y1 - y0, at_ = (y) => CURVE((y - y0) / H);
+      k.add(rekha(base, y0, y1, small ? 30 : 56, small ? 6 : 8, 1), DEULA, [0, 0, 0], 1, [0, 0, 0], 9);
+      for (let f = 0; f < 4; f++) k.in([0, 0, 0], [0, f * Math.PI / 2, 0], 1, () => {
+        for (const s of [-1, 1]) for (const [y, w] of [[y0 + 0.2, 1.3], [y0 + 5.6, 1.12], [y0 + 10.4, 0.95]]) { const c = at_(y + 2); k.add(SPIRE, DEULA, [s * 0.46 * h * c, y, (h - 0.55) * c], [w, w * 1.18, w * 0.62], [0, 0, 0], 9); k.add(SMALL_AMLA, SANDSTONE, [s * 0.46 * h * c, y + w * 3.35, (h - 0.55) * c], [w * 0.78, w * 0.7, w * 0.55], [0, 0, 0], 9); k.add(SMALL_KALASHA, SANDSTONE, [s * 0.46 * h * c, y + w * 3.66, (h - 0.55) * c], w * 0.36, [0, 0, 0], 9); }
+        // centre band: the great horseshoe medallion, then smaller ones climbing the curve
+        const m = at_(y0 + 3); k.add(KUDU, CARVED, [0, y0 + 0.4, h * m + 0.02], [4.6, 5.4, 1.6], [0, 0, 0], 9); k.add(KUDU, CHLORITE, [0, y0 + 1, h * m + 0.2], [3.3, 3.9, 1.3], [0, 0, 0], 9); k.add(FIGURE, CARVED, [0, y0 + 1.1, h * m + 0.5], [3.4, 2.5, 1.8], [0, 0, 0], 9);
+        for (const y of [y0 + 9, y0 + 14.5, y0 + 19.5]) { const f = h * at_(y + 1); k.add(KUDU, CARVED, [0, y, f], [2.6, 2.5, 1.2], [0, 0, 0], 9); k.add(KUDU, CHLORITE, [0, y + 0.35, f + 0.1], [1.7, 1.65, 0.9], [0, 0, 0], 9); k.add(FIGURE, CARVED, [0, y + 0.4, f + 0.3], [1.7, 1.05, 0.9], [0, 0, 0], 9); }
+        // the lion that springs from the face
+        const L = y0 + 12.4, z = h * at_(L); k.add(BOX, CARVED, [0, L - 0.5, z + 0.5], [1.9, 0.5, 2], [0, 0, 0], 9); k.add(BALL, CARVED, [0, L + 0.8, z + 0.5], [0.62, 0.72, 1.15], [-0.5, 0, 0], 9); k.add(BALL, CARVED, [0, L + 1.75, z + 1.25], [0.66, 0.7, 0.55], [0, 0, 0], 9); k.add(BALL, CARVED, [0, L + 1.72, z + 1.62], [0.38, 0.4, 0.4], [0, 0, 0], 9); for (const s of [-1, 1]) { k.add(CYL, CARVED, [s * 0.38, L, z + 1.35], [0.17, 1.1, 0.17], [0.15, 0, 0], 9); k.add(CYL, CARVED, [s * 0.45, L, z], [0.24, 0.8, 0.28], [0, 0, 0], 9); }
+      });
+      const tip = crown(k, 0, y1 + 0.7, 0, 7.5, { neck: DEULA, posts: small ? 24 : 40, pot: '#b5562a', potMat: 9 });
+      k.add(new T.TorusGeometry(2.05, 0.16, 8, 32).rotateX(Math.PI / 2), '#e8b21a', [0, tip - 3.05, 0], 1, [0.12, 0, 0.08], 2); k.add(new T.TorusGeometry(1.95, 0.13, 8, 32).rotateX(Math.PI / 2), SINDOOR, [0, tip - 2.7, 0], 1, [-0.1, 0, 0.1], 2);
+      chakra(k, 0, tip - 0.5, 0, 2.5, 7.5); flame(set, 0, tip + 5.4, TOWER.z, 1.1, 0);
+    });
+  };
+  // compound wall of laterite with leaf-shaped battlements
+  const pacheri = (k, set, x, z, len, turn, h) => k.in([x, 0, z], [0, turn, 0], 1, () => {
+    k.add(BOX, LATERITE, [len / 2, 0, 0], [len, 0.7, 1.5], [0, 0, 0], 3); k.add(BOX, LATERITE, [len / 2, 0.7, 0], [len, h - 0.7, 1.1], [0, 0, 0], 3); k.add(BOX, LIME, [len / 2, h, 0], [len, 0.28, 1.4], [0, 0, 0], 10);
+    const n = Math.round(len / 0.95); for (let i = 0; i < n; i++) k.add(KUDU, LIME, [(i + 0.5) * len / n, h + 0.28, -0.1], [0.72, 0.8, 1], [0, 0, 0], 10);
+    for (let i = 0; i < len / 1.6; i++) flame(set, ...at(k, [i * 1.6 + 0.5, h + 0.3, 0.72]), 0.32, 0);
+  });
+
   /* ---------- Courtyard ---------- */
+  const LION = LOW ? { x: 4.25, z: 6.4, h: 3.9 } : { x: 5.4, z: 7.5, h: 4.1 }; // the pair that gives the Singhadwara its name
   const court = new Kit();
-  gopuram(court, 'court', 7, small ? 22 : 34);
+  singhadwara(court, 'court', small ? 22 : 34); mandira(court, 'court');
   for (const s of [-1, 1]) {
     for (let i = 0; i < 5; i++) { // stone lamp towers
       const z = 34 - i * 7, x = s * 9.6;
@@ -205,12 +341,10 @@ export function createWorld(canvas, { small, calm }) {
       court.add(KALASAM, GOLD, [x, 5.2, z], 0.6, [0, 0, 0], 1);
       if (i < 4) string(court, [x, 4.9, z], [x, 4.9, z - 7], 1.1, [MARIGOLD, MARIGOLD, JASMINE, YELLOW], 0.13);
     }
-    court.add(BOX, GRANITE, [s * 5.4, 0, 6.9], [2.7, 0.3, 4.7]); court.add(BOX, STONE, [s * 5.4, 0.3, 6.9], [2.45, 0.2, 4.4]);
+    court.add(BOX, GRANITE, [s * LION.x, 0, LION.z], [2.9, 0.3, 3.5]); court.add(BOX, STONE, [s * LION.x, 0.3, LION.z], [2.6, 0.2, 3.2]); court.add(loft(round(rathaPlan(1.12, 1.4, 0.05, 0.1, 0.05)), wallRings(0.75, 0.16)), SANDSTONE, [s * LION.x, 0.5, LION.z], 1, [0, 0, 0], 9); court.add(BOX, SANDSTONE, [s * LION.x, 1.18, LION.z], [2.3, 0.12, 2.86], [0, 0, 0], 9);
     string(court, [s * 6.7, 0.55, 9.2], [s * 4.1, 0.55, 9.2], 0.18, [MARIGOLD, YELLOW, JASMINE], 0.11);
     banana(court, s * 2.75, 0, 5.4, 5);
-    // striped temple wall
-    for (let i = 0; i < 34; i++) court.add(BOX, i % 2 ? '#b8322a' : '#f0dcc0', [s * (9 + i * 1.2), 0, 0], [1.2, 5.2, 1]);
-    court.add(BOX, STONE, [s * 29, 5.2, 0], [41, 0.4, 1.5]); for (let i = 0; i < 40; i++) flame('court', s * (9.2 + i), 5.75, 0.6, 0.42, 0);
+    court.in([0, 0, 0], [0, 0, 0], 1, () => (s > 0 ? pacheri(court, 'court', 6.4, 0, 30, 0, 5) : pacheri(court, 'court', -36.4, 0, 30, 0, 5)));
     for (let i = 0; i < 12; i++) palm(court, s * rnd(12, 36), rnd(-16, 22), rnd(9, 15));
   }
   for (let j = 0; j < 9; j++) { const x = -2.2 + j * 0.55; string(court, [x, 6.3, 4.85], [x + 0.01, 6.3 - (1 + Math.abs(j - 4) * 0.42), 4.85], 0, [MARIGOLD, JASMINE, MARIGOLD, ROSE], 0.1); }
@@ -227,7 +361,7 @@ export function createWorld(canvas, { small, calm }) {
   const SHAFT = lathe([[0.3, 0], [0.33, 0.05], [0.25, 0.1], [0.27, 0.5], [0.25, 0.9], [0.34, 0.95], [0.3, 1]], 16);
   const pillar = (x, z, i, detail) => {
     hall.in([x, 0, z], [0, 0, 0], 1, () => {
-      const a = PAINT[i % 7], b = PAINT[(i + 3) % 7];
+      const a = i % 2 ? SINDOOR : OCHRE, b = SANDSTONE;
       hall.add(BOX, GRANITE, [0, 0, 0], [1.15, 0.35, 1.15]); hall.add(TAPER, STONE, [0, 0.35, 0], [1.05, 0.25, 1.05]); hall.add(BOX, STONE, [0, 0.55, 0], [0.8, 0.95, 0.8]);
       hall.add(SHAFT, GRANITE, [0, 1.5, 0], [1.08, 1.5, 1.08]); hall.add(BOX, STONE, [0, 3, 0], [0.74, 0.8, 0.74]); hall.add(SHAFT, GRANITE, [0, 3.8, 0], [1, 1.3, 1]); hall.add(BOX, STONE, [0, 5.1, 0], [0.72, 0.5, 0.72]);
       for (const [y, h] of [[0.55, 0.95], [3, 0.8]]) for (let f = 0; f < 4; f++) hall.in([0, y, 0], [0, f * Math.PI / 2, 0], 1, () => { hall.add(BOX, '#5d4a40', [0, 0.1, 0.36], [0.5, h - 0.2, 0.05]); hall.add(FIGURE, detail ? '#c2a78c' : STONE, [0, 0.12, 0.41], [0.8, h * 0.6, 0.35]); });
@@ -249,9 +383,9 @@ export function createWorld(canvas, { small, calm }) {
     // hanging lamp on a chain
     if (i < 6) { hall.add(CYL, GOLD, [0, 4.6, z - 3], [0.02, 2.6, 0.02], [0, 0, 0], 1); hall.add(lathe([[0, 0], [0.12, 0.05], [0.42, 0.12], [0.46, 0.2], [0.1, 0.18], [0.06, 0.4], [0.12, 0.46], [0, 0.6]], 18), GOLD, [0, 4.1, z - 3], 1, [0, 0, 0], 1); for (let j = 0; j < 7; j++) flame('hall', Math.cos(j * 0.9) * 0.44, 4.4, z - 3 + Math.sin(j * 0.9) * 0.44, 0.44); }
   }
-  hall.add(BOX, '#6d5647', [0, 7.4, -27], [19.5, 0.5, 43]);
-  for (const s of [-1, 1]) { hall.add(BOX, GRANITE, [s * 9.6, 0, -27], [0.5, 7.4, 43]); for (let i = 0; i < 20; i++) { const z = -6.5 - i * 2.1; hall.add(BOX, PAINT[i % 7], [s * 9.4, 7.9, z], [1, 0.8, 1]); hall.add(i % 2 ? KUTA : SHALA, PAINT[(i + 3) % 7], [s * 9.4, 8.7, z], [1.1, 0.9, 1.1], [0, Math.PI / 2, 0]); flame('hall', s * 9.95, 7.85, z, 0.42, 0); } }
-  // Nalangu: a brass urli of marigolds, turmeric and kumkum
+  hall.add(BOX, '#6d5647', [0, 7.4, -27], [19.3, 0.5, 43]);
+  for (const s of [-1, 1]) hall.add(BOX, GRANITE, [s * 9.5, 0, -27], [0.4, 7.4, 43]);
+  // Haldi: a brass urli of marigolds, turmeric and kumkum
   hall.in([2.15, 0, -17], [0, 0, 0], 1, () => {
     hall.add(BOX, '#a3123a', [0, 0, 0], [2.3, 0.28, 2.3], [0, 0.4, 0], 2); hall.add(BOX, GOLD, [0, 0.02, 0], [2.36, 0.1, 2.36], [0, 0.4, 0], 1);
     hall.add(lathe([[0, 0], [0.55, 0.02], [0.95, 0.2], [1.1, 0.42], [1.22, 0.46], [1.2, 0.5], [1.05, 0.46], [0.9, 0.36], [0, 0.34]], 40), GOLD, [0, 0.28, 0], 0.9, [0, 0, 0], 1);
@@ -288,23 +422,20 @@ export function createWorld(canvas, { small, calm }) {
   tank.in([0, 0.55, TANK], [0, 0, 0], 1, () => {
     for (const x of [-1, 1]) for (const z of [-1, 1]) {
       tank.add(BOX, '#8e1d2c', [x * 4.4, 0, z * 4.4], [0.95, 0.7, 0.95]); tank.add(BOX, GOLD, [x * 4.4, 0.62, z * 4.4], [1.05, 0.14, 1.05], [0, 0, 0], 1);
-      tank.add(SHAFT, GOLD, [x * 4.4, 0.7, z * 4.4], [1.15, 4.1, 1.15], [0, 0, 0], 1); tank.add(LEDGE, PAINT[1], [x * 4.4, 4.75, z * 4.4], [1.3, 0.4, 1.3]);
+      tank.add(SHAFT, SANDSTONE, [x * 4.4, 0.7, z * 4.4], [1.35, 4.1, 1.35], [0, 0, 0], 9); tank.add(LEDGE, SANDSTONE, [x * 4.4, 4.7, z * 4.4], [1.35, 0.45, 1.35], [0, 0, 0], 9);
       for (let i = 0; i < 40; i++) tank.add(FLOWER, [MARIGOLD, JASMINE, YELLOW][Math.floor(i / 4) % 3], [x * 4.4 + Math.cos(i * 0.62) * 0.42, 0.9 + i * 0.095, z * 4.4 + Math.sin(i * 0.62) * 0.42], 0.11, [i, 0, i], 2);
       banana(tank, x * 5.2, -0.15, z * 5.3, 4.6);
     }
-    tank.add(LEDGE, GOLD, [0, 5.1, 0], [10.6, 0.3, 10.6], [0, 0, 0], 1); tank.add(TAPER, '#b0203a', [0, 5.4, 0], [11.2, 0.6, 11.2]);
+    tank.add(BOX, SANDSTONE, [0, 5.05, 0], [10.4, 0.55, 10.4], [0, 0, 0], 9); pidha(tank, 0, 0, 5.75, 5.75, 2.5, 2.5, 5.5, 9.7, [4, 3], LIME, 10);
     for (let f = 0; f < 4; f++) tank.in([0, 0, 0], [0, f * Math.PI / 2, 0], 1, () => {
-      for (let j = 0; j < 11; j++) tank.add(KUDU, j % 2 ? GOLD : PAINT[(j + f) % 7], [-4.9 + j * 0.98, 5.35, 5.3], [0.62, 0.6, 0.9], [0, 0, 0], j % 2);
       for (let j = 0; j <= 26; j++) flame('tank', ...at(tank, [-5.3 + j * 0.41, 5.2, 5.45]), 0.36, 0);
       mango(tank, [-4, 5.05, 5.05], [4, 5.05, 5.05], 40); string(tank, [-4.2, 5.05, 5.1], [4.2, 5.05, 5.1], 0, [MARIGOLD, YELLOW], 0.13);
       for (let j = 0; j < 4; j++) string(tank, [-4.1 + j * 2.05, 5, 5.05], [-2.05 + j * 2.05, 5, 5.05], 0.75, [JASMINE, JASMINE, ROSE], 0.09);
-      for (let t = 0; t < 3; t++) { // small painted tower above
-        const w = 9 - t * 2.3, y = 5.95 + t * 1.55, n = 5 - t;
-        if (!f) { tank.add(TAPER, '#d8b48c', [0, y, 0], [w, 1.4, w]); tank.add(LEDGE, PAINT[(t + 2) % 7], [0, y + 1.2, 0], [w - 0.7, 0.35, w - 0.7]); }
-        for (let j = 0; j < n; j++) { const x = (j - (n - 1) / 2) * (w * 0.86 / n); tank.add(BOX, PAINT[(j + t * 2) % 7], [x, y, w * 0.45], [0.75, 0.75, 0.6]); tank.add(j % 2 ? SHALA : KUTA, j % 2 ? PAINT[(j + 4) % 7] : GOLD, [x, y + 0.72, w * 0.45], [0.9, 0.7, 0.8], [0, 0, 0], j % 2 ? 0 : 1); tank.add(FIGURE, PAINT[(j + t + 5) % 7], [x, y, w * 0.45 + 0.4], [0.9, 0.62, 0.8]); }
-      }
+      for (let j = 0; j < 7; j++) tank.add(j % 2 ? FIGURE : OCT, j % 2 ? OCHRE : LIME, [(j - 3) * 0.86, 7.46, 3.2], j % 2 ? [0.8, 0.6, 0.7] : [0.11, 0.85, 0.11], [0, 0, 0], j % 2 ? 9 : 10);
+      tank.add(BOX, LIME, [0, 5.95, 5], [1.9, 1.5, 1.1], [0, 0, 0], 10); tank.add(KUDU, SANDSTONE, [0, 6, 5.5], [1.5, 1.5, 0.6], [0, 0, 0], 9); tank.add(KUDU, CHLORITE, [0, 6.12, 5.54], [1.05, 1.1, 0.5], [0, 0, 0], 9); tank.add(FIGURE, SANDSTONE, [0, 6.12, 5.68], [1.1, 0.85, 0.7], [0, 0, 0], 9); finial(tank, 0, 7.4, 5, 0.9);
+      finial(tank, 2.3, 9.6, 2.3, 0.75);
     });
-    tank.add(KUTA, GOLD, [0, 10.4, 0], [3.9, 2.7, 3.9], [0, 0, 0], 1); tank.add(KALASAM, '#ffc447', [0, 13.0, 0], 1.25, [0, 0, 0], 1); flame('tank', 0, 15.8, TANK, 0.8, 0);
+    { const tip = crown(tank, 0, 9.7, 0, 2.5, { pot: '#ffc447', potMat: 1 }); chakra(tank, 0, tip - 0.1, 0, 0.62, 2.2); }
     // thiruvachi halo, silk backdrop and the couple's seat
     tank.add(BOX, '#8c0f33', [0, 0, -3.9], [7.6, 4.8, 0.12], [0, 0, 0], 2);
     for (let i = 0; i < 21; i++) string(tank, [-3.7 + i * 0.37, 4.9, -3.75], [-3.7 + i * 0.37, 4.9 - 1.1 - 2.4 * Math.abs(Math.sin(i * 0.314 + Math.PI / 2)) , -3.75], 0, i % 2 ? [JASMINE] : [MARIGOLD, YELLOW], 0.085);
@@ -317,11 +448,10 @@ export function createWorld(canvas, { small, calm }) {
     for (const s of [-1, 1]) { lampStand(tank, 'tank', s * 2.7, 0, 2.9, 1, 5, 20, 0.6); lampStand(tank, 'tank', s * 2.9, 0, -2.4, 1.35, 5, 20, 0.6); for (let i = 0; i < 3; i++) tank.add(KALASAM, GOLD, [s * (1.5 + i * 0.05), i * 0.34, 1.3], 0.62 - i * 0.12, [0, 0, 0], 1); }
   });
   for (let i = 0; i < (small ? 220 : 380); i++) { const x = rnd(-21, 21), z = TANK + rnd(-21, 21); if ((Math.abs(x) < 8 && Math.abs(z - TANK) < 8) || (Math.abs(x) < 2.8 && z > TANK)) continue; flame('tank', x, WATER + 0.16, z, 0.5, 2); tank.add(BEAD, '#c98a3a', [x, WATER + 0.02, z], [0.13, 0.06, 0.13], [0, 0, 0], 2, 0.5); }
-  tank.in([0, 0, TANK - 37], [0, 0, 0], 0.62, () => gopuram(tank, 'tank', 6, 18));
+  tank.in([0, 0, TANK - 37], [0, 0, 0], 0.72, () => singhadwara(tank, 'tank', 18));
+  pacheri(tank, 'tank', 4.6, TANK - 37, 31.4, 0, 3.8); pacheri(tank, 'tank', -36, TANK - 37, 31.4, 0, 3.8);
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 24; i++) tank.add(BOX, i % 2 ? '#b8322a' : '#f0dcc0', [s * (6 + i * 1.25), 0, TANK - 37], [1.25, 3.8, 0.8]);
-    for (let i = 0; i < 52; i++) tank.add(BOX, i % 2 ? '#b8322a' : '#f0dcc0', [s * 36, 0, TANK - 36.5 + i * 1.5], [0.8, 3.8, 1.5]);
-    for (let i = 0; i < 30; i++) { flame('tank', s * (6 + i), 4.1, TANK - 36.5, 0.42, 0); flame('tank', s * 35.6, 4.1, TANK - 36 + i * 2.5, 0.42, 0); }
+    pacheri(tank, 'tank', s * 36, 0, -TANK + 37, Math.PI / 2, 4.2);
     for (let i = 0; i < 11; i++) palm(tank, s * rnd(27, 34), TANK + rnd(-34, 34), rnd(8, 14)); for (let i = 0; i < 5; i++) palm(tank, s * rnd(9, 28), TANK - rnd(28, 34), rnd(8, 12));
   }
 
@@ -330,13 +460,13 @@ export function createWorld(canvas, { small, calm }) {
     if ((Math.abs(x) < 42 && z > -125 && z < 8) || (Math.abs(x) < 16 && z > 0)) continue;
     const w = rnd(3, 6), h = rnd(1.6, 3.4), turn = rnd(3);
     tank.in([x, 0, z], [0, turn, 0], 1, () => {
-      tank.add(BOX, ['#b98a6a', '#8f5a4a', '#5f7d78', '#a5763c'][i % 4], [0, 0, 0], [w, h, w * 0.7]); tank.add(SHALA, '#8a3826', [0, h, 0], [w * 1.08, 1.3, w * 0.8]);
+      tank.add(BOX, ['#8d6d55', '#745646', '#6b6456', '#86664a'][i % 4], [0, 0, 0], [w, h, w * 0.7]); tank.add(SHALA, '#5a4334', [0, h, 0], [w * 1.08, 1.3, w * 0.8]);
       for (const f of [-1, 1]) tank.add(BOX, '#ffb54a', [rnd(-w * 0.25, w * 0.25), h * 0.3, f * w * 0.35], [0.55, 0.8, 0.06], [0, 0, 0], 0, 0.9);
       for (let j = 0; j < 6; j++) flame('tank', ...at(tank, [-w / 2 + j * w / 5, h + 0.05, w * 0.4]), 0.55, 0);
     });
     if (i % 3 === 0) palm(tank, x + w, z + 2, rnd(8, 13));
   }
-  for (let i = 0; i < (small ? 90 : 170); i++) flame('tank', rnd(-60, 60), rnd(0, 70), rnd(-130, 20), rnd(1.3, 2.4), 3);
+  for (let i = 0; i < (small ? 90 : 170); i++) flame('tank', rnd(-66, 46), rnd(0, 70), rnd(-108, 20), rnd(1.3, 2.4), 3);
 
   // shrines for the two bronzes: granite seat, silk, lamps and garlands
   const shrine = (k, set, x, y, z, turn) => k.in([x, y, z], [0, turn, 0], 1, () => {
@@ -353,7 +483,7 @@ export function createWorld(canvas, { small, calm }) {
 
   /* ---------- Shaders ---------- */
   const SH = small ? 1024 : 2048;
-  for (let i = 0; i < 3; i++) { U['uSh' + i] = { value: null }; U['uM' + i] = { value: new T.Matrix4() }; }
+  for (let i = 0; i < 4; i++) { U['uSh' + i] = { value: null }; U['uM' + i] = { value: new T.Matrix4() }; }
   const noise = (() => { const n = 128, d = new Uint8Array(n * n * 4); for (let i = 0; i < d.length; i += 4) { d[i] = rnd(255); d[i + 1] = rnd(255); d[i + 2] = 0; d[i + 3] = 255; } const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; })();
   U.uNoise = { value: noise };
   const LIGHT = /* glsl */`
@@ -364,9 +494,21 @@ export function createWorld(canvas, { small, calm }) {
       float i = clamp((z0 - P.z) / st, 0., n), a = floor(i), b = min(a + 1., n); vec3 c = vec3(0.);
       for (int s = -1; s < 2; s += 2) { c += lamp(P, N, vec3(float(s) * X, y, z0 - a * st), k); if (b > a) c += lamp(P, N, vec3(float(s) * X, y, z0 - b * st), k); }
       return c; }
+    // the outside of the temple: above and beside the hall
+    bool outside(vec3 P){ return P.z < -4.6 && P.z > -52. && (P.y > 7.6 || abs(P.x) > 9.72 || P.z < -48.6); }
+    vec3 yard(vec3 P, vec3 N){ return lit(P) * N.y * step(.9, N.y) * step(P.y, .3) * vec3(1., .55, .25) * .2 * exp(-length(max(abs(P.xz - vec2(0., -27.)) - vec2(12., 24.), 0.)) * .085); }
+    vec3 flood(vec3 P, vec3 N, vec3 l, vec3 k){ vec3 d = l - P; float r = length(d); return k * (.05 + max(dot(N, d / r), 0.)) / (1. + r * r * .0007); }
+    const vec3 MOON = normalize(vec3(.42, .62, -.72));
     vec3 light(vec3 P, vec3 N){
       float g = lit(P);
-      vec3 c = mix(vec3(.10, .045, .05), vec3(.05, .13, .19), N.y * .5 + .5) * (uSky * 1.1);
+      vec3 c = vec3(0.);
+      if (outside(P)) { // floodlit from the courtyard and the garden behind, stronger from one side so the bands show their depth
+        float up = smoothstep(36., 46., P.y);
+        vec3 e = mix(vec3(.10, .05, .05), vec3(.06, .13, .19), N.y * .5 + .5) * uSky * 1.1 + yard(P, N);
+        if (P.y > .3) e += g * (flood(P, N, vec3(-27., 2., 10.), vec3(1., .64, .34) * 1.9) + flood(P, N, vec3(15., 2., 16.), vec3(1., .6, .3) * .8) + flood(P, N, vec3(-32., 1., -34.), vec3(1., .56, .26) * .8) + flood(P, N, vec3(34., 1., -26.), vec3(1., .56, .26) * .7)
+          + flood(P, N, vec3(-16., 1., -76.), vec3(1., .62, .32) * 1.75) + flood(P, N, vec3(20., 1., -70.), vec3(1., .6, .3) * .9) + up * vec3(1., .74, .46) * (.08 + .26 * max(dot(N, vec3(0., -.36, .93)), 0.) + .26 * max(dot(N, vec3(.5, -.34, -.8)), 0.)));
+        c = e; } else {
+      c = mix(vec3(.10, .045, .05), vec3(.05, .13, .19), N.y * .5 + .5) * (uSky * 1.1);
       c += vec3(.5, .14, .05) * max(-N.z, 0.) * .35 * uSky;
       c += lamp(P, N, vec3(0., 1.75, 41.), 1.6);
       if (P.z > -5.) {
@@ -376,26 +518,28 @@ export function createWorld(canvas, { small, calm }) {
       } else if (P.z > -50.) {
         c += row(P, N, 2.86, 2.9, -8., 6., 6., 1.5); float i = clamp(floor((-8. - P.z) / 6.), 0., 5.); c += lamp(P, N, vec3(0., 4.7, -11. - i * 6.), 1.8) + g * vec3(.035, .016, .012);
         c += lamp(P, N, vec3(1.6, 2.1, -15.), 1.3) + lamp(P, N, vec3(-1.6, 2.1, -31.), 1.3);
-        if (P.y > 7.7) c += vec3(.5, .24, .1) * g * .25;
       } else {
         float f = .9 + .1 * sin(uTime * 9.) * sin(uTime * 5.3); vec3 m = P - vec3(0., 0., ${TANK.toFixed(1)});
         c += lamp(P, N, vec3(0., 2.2, ${(TANK + 1).toFixed(1)}), 3.6 * f) + lamp(P, N, vec3(0., 5., ${(TANK + 7).toFixed(1)}), 2.6) + g * vec3(.02, .012, .012);
         if (max(abs(m.x), abs(m.z)) < 9.) { c += vec3(1., .58, .27) * g * (.22 + .34 * max(-N.y, 0.) + .2 * abs(N.x)) * .8; }
         else if (m.z < -30.) { vec3 d = vec3(0., -2., ${(TANK - 22).toFixed(1)}) - P; float r = length(d); c += vec3(1., .6, .3) * g * .9 * (.04 + max(dot(N, d / r), 0.)) / (1. + r * r * .004); }
       }
+      c += yard(P, N) * step(P.z, -5.) * step(9.72, abs(P.x) + step(P.z, -50.) * 99.); }
       return c; }
     vec3 sky(vec3 d){
       float y = max(d.y, 0.), z = .5 - .5 * d.z;
       vec3 c = mix(vec3(.012, .06, .085), vec3(.004, .018, .04), smoothstep(.15, .8, y));
       c = mix(c, vec3(.13, .018, .045), exp(-y * 6.) * (.35 + .65 * z)); c = mix(c, vec3(.42, .1, .03), exp(-y * 16.) * (.2 + .8 * z) * .7);
       return c; }
-    uniform sampler2D uSh0, uSh1, uSh2; uniform mat4 uM0, uM1, uM2;
+    uniform sampler2D uSh0, uSh1, uSh2, uSh3; uniform mat4 uM0, uM1, uM2, uM3;
     float pcf(sampler2D map, mat4 M, vec3 P){
       vec4 q = M * vec4(P, 1.); vec3 s = q.xyz * .5 + .5; if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1. || s.z > 1.) return 1.;
       float a = texture2D(uNoise, gl_FragCoord.xy / 128.).r * 6.283, sum = 0.;
       for (int i = 0; i < TAPS; i++) { float r = sqrt((float(i) + .5) / float(TAPS)) * 3. / float(SH), t = a + float(i) * 2.4; sum += step(s.z - .0016, textureLod(map, s.xy + vec2(cos(t), sin(t)) * r, 0.).r); }
       return sum / float(TAPS); }
+    vec3 moonlight(vec3 P, vec3 N){ float k = max(dot(N, MOON), 0.); return outside(P) && k > 0. ? vec3(.2, .3, .42) * k * pcf(uSh3, uM3, P + N * .12) * uSky : vec3(0.); }
     float shade(vec3 P, vec3 N){
+      if (outside(P)) return 1.;
       vec3 Q = P + N * .06; float s = P.z > -5. ? pcf(uSh0, uM0, Q) : P.z > -50. ? pcf(uSh1, uM1, Q) : pcf(uSh2, uM2, Q);
       float contact = mix(.6, 1., smoothstep(-.05, .9, P.y + max(N.y, 0.))); // darkness gathers where things meet the floor
       return mix(.38, 1.08, s) * contact * (1. - .28 * max(-N.y, 0.)); }
@@ -409,8 +553,8 @@ export function createWorld(canvas, { small, calm }) {
       c = 1. - exp(-c * 1.42); c = mix(c, c * c * (3. - 2. * c), .3); return pow(c, vec3(1. / 2.2)); }`;
   const surface = (mirror = -99) => new T.ShaderMaterial({
     uniforms: { ...U, uMir: { value: mirror } }, side: T.DoubleSide,
-    vertexShader: `attribute vec3 color; attribute vec4 aMat; varying vec3 vW, vN, vC; varying vec4 vM;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; vC = color; vM = aMat; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    vertexShader: `uniform float uTime; attribute vec3 color; attribute vec4 aMat; varying vec3 vW, vN, vC; varying vec4 vM;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.); if (aMat.x > 11.5) { float u = aMat.z; w.z += sin(uTime * 3.1 - u * 7. + w.y * .3) * u * .55; w.y += sin(uTime * 2.3 - u * 5.) * u * .22; } vW = w.xyz; vN = mat3(modelMatrix) * normal; vC = color; vM = aMat; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `#define SH ${SH}
 #define TAPS ${small ? 4 : 9}
  varying vec3 vW, vN, vC; varying vec4 vM; uniform float uMir; ${LIGHT}
@@ -424,7 +568,13 @@ export function createWorld(canvas, { small, calm }) {
       float relief(float m, vec2 uv, out float tone, out float rough){
         float h = 0.;
         float a = tex(uv, vec2(.09)), b = tex(uv, vec2(.43)), c = tex(uv, vec2(1.9));
-        if (m < .5) { float streak = tex(uv, vec2(.9, .06)); float chip = smoothstep(.58, .8, a * .75 + b * .25);
+        if (m > 8.5) { // khondalite and limewash: courses of block, rain streaks, lichen and grime
+          float fine = smoothstep(.16, .025, max(length(gx), length(gy))), rain = tex(uv, vec2(.21, .02)) * .65 + tex(uv, vec2(.5, .05)) * .35, old = tex(uv, vec2(.011)) * .45 + tex(uv, vec2(.03)) * .35 + a * .2;
+          if (m < 9.5) { vec2 q = vec2(uv.x / .95 + step(1., mod(uv.y / .46, 2.)) * .5, uv.y / .46), e = min(fract(q), 1. - fract(q)) * vec2(.95, .46);
+            float joint = smoothstep(.002, .022, min(e.x, e.y)), block = textureLod(uNoise, floor(q) * .1371 + .03, 0.).r;
+            tone = (1. + .42 * (block - .5) * fine + .13 * (b - .5) + .1 * (c - .5)) * mix(1., mix(.5, 1., joint), fine) * mix(1.08, .74, smoothstep(.4, .75, rain)) * (.72 + .56 * old); rough = .8; h = (joint * .014 + a * .03 + b * .005) * fine; }
+          else { tone = 1.03 - .17 * smoothstep(.5, .8, rain) - .2 * smoothstep(.45, .75, old) + .06 * (b - .5) + .04 * (c - .5); rough = .85; h = (a * .02 + b * .006) * fine; } }
+        else if (m < .5) { float streak = tex(uv, vec2(.9, .06)); float chip = smoothstep(.58, .8, a * .75 + b * .25);
           tone = .86 + .24 * b - .18 * smoothstep(.4, .85, streak) - .12 * chip; rough = .75; h = a * .012; }
         else if (m < 1.5) { tone = .92 + .16 * b; rough = .16 + .3 * a; h = b * .004; }
         else if (m < 2.5) { vec2 q = uv * 9.; q.x += step(1., mod(q.y, 2.)) * .5; float butta = smoothstep(.22, .14, length(fract(q) - .5));
@@ -440,16 +590,16 @@ export function createWorld(canvas, { small, calm }) {
         return h; }
       void main(){
         float m = vM.x; vec3 P = vW, N = normalize(vN), V = normalize(vW - cameraPosition);
-        if (m > 7.5) { // the names: polished gold, bright faces, warm shaded sides
+        if (m > 7.5 && m < 8.5) { // the names: polished gold, bright faces, warm shaded sides
           if (uMir > -90. && vW.y > uMir) discard;
           float face = smoothstep(.55, .95, abs(N.z)), rise = smoothstep(-.6, .7, N.y);
           vec3 gold = mix(vec3(.2, .07, .008), mix(vec3(.82, .42, .05), vec3(1.25, .86, .3), smoothstep(${LOW ? '-.8, 3.6' : '.4, 4.4'}, abs(vW.y))), max(face, rise));
           gold += vec3(1., .85, .55) * pow(max(dot(reflect(V, N), normalize(vec3(-.3, .45, .85))), 0.), 18.) * .9;
           gl_FragColor = vec4(done(gold * (.06 + .94 * lit(vW)), vW), 1.); return; }
-        bool thin = (m > 1.5 && m < 2.5) || m > 3.5 && m < 5.5 || m > 6.5 && m < 7.5;
+        bool thin = (m > 1.5 && m < 2.5) || m > 3.5 && m < 5.5 || m > 6.5 && m < 7.5 || m > 11.5;
         if (thin && dot(N, V) > 0.) N = -N;
         float along = 0.;
-        if (m > 4.5 && m < 5.5 || m > 6.5) { // alpha mask: cut the leaf outline and leaflets
+        if (m > 4.5 && m < 5.5 || m > 6.5 && m < 7.5) { // alpha mask: cut the leaf outline and leaflets
           float side = abs(vM.z - .5) * 2.; along = vM.w;
           if (m > 6.5) { if (side > .09 && fract(along * 22. + side * 3.2) > mix(.92, .3, side)) discard; }
           else if (side > .3 && fract(along * 9. + side * 1.4 + textureLod(uNoise, vM.zw * 3., 0.).r) > .93) discard; }
@@ -458,16 +608,18 @@ export function createWorld(canvas, { small, calm }) {
         gx = dFdx(uv); gy = dFdy(uv);
         float tone, rough, h = relief(m, uv, tone, rough);
         float far = smoothstep(34., 7., distance(vW, cameraPosition));
-        if (uMir < -90. && far > 0. && (m > 2.5 && m < 3.5 || m > 5.5 && m < 6.5)) { // displacement as a bent normal
+        if (uMir < -90. && far > 0. && (m > 2.5 && m < 3.5 || m > 5.5 && m < 6.5 || m > 8.5 && m < 10.5)) { // displacement as a bent normal
           vec3 dx = dFdx(vW), dy = dFdy(vW), R1 = cross(dy, N), R2 = cross(N, dx); float det = dot(dx, R1);
           vec2 s = m < 3.5 ? vec2(carve(uv + gx), carve(uv + gy)) - h : vec2(dFdx(h), dFdy(h));
           vec3 g = sign(det) * (s.x * R1 + s.y * R2); N = normalize(abs(det) * N - g * far * 1.4); }
-        tone = mix(1., tone, .45 + .55 * far);
+        tone = mix(1., tone, m > 8.5 ? 1. : .45 + .55 * far);
         vec3 alb = vC * tone;
-        if (m > 4.5 && m < 5.5 || m > 6.5) alb *= .7 + .6 * smoothstep(.12, 0., abs(vM.z - .5)) + .3 * along;
+        if (m > 4.5 && m < 5.5 || m > 6.5 && m < 7.5) alb *= .7 + .6 * smoothstep(.12, 0., abs(vM.z - .5)) + .3 * along;
         if (m < .5) alb = mix(alb, vec3(.16, .11, .08), smoothstep(.58, .82, tex(uv, vec2(.09)) * .75 + tex(uv, vec2(.43)) * .25) * .55); // splat bare stone through the paint
+        if (m > 9.5 && m < 10.5) alb = mix(alb, vec3(.17, .13, .1), smoothstep(.02, .42, 1.03 - tone) * .5); // grime browns the limewash
+        if (m > 11.5) { vec2 q = (vM.zw - vec2(.22, .5)) * vec2(2.7, 1.); float moon = smoothstep(.17, .155, length(q)) * smoothstep(.15, .165, length(q - vec2(.0, .07))), sun = smoothstep(.075, .06, length(q - vec2(0., .12))); alb = mix(alb, vec3(.5, .02, .02), max(max(moon, sun), step(abs(vM.w - .5), .5) * step(.9, abs(vM.w - .5) * 2.))); }
         float sh = shade(P, N);
-        vec3 L = light(P, N) * sh, c;
+        vec3 L = light(P, N) * sh + (uMir < -90. ? moonlight(P, N) : vec3(0.)), c;
         vec3 H = normalize(vec3(.2, .55, .8) - V); float spec = pow(max(dot(N, H), 0.), mix(120., 6., rough)) * (1. - rough) * sh;
         float g = lit(P), fr = pow(1. - max(dot(N, -V), 0.), 4.);
         if (m > .5 && m < 1.5) { // brass: reflects a warm courtyard below a deep blue sky
@@ -477,7 +629,7 @@ export function createWorld(canvas, { small, calm }) {
           c = alb * env * (.14 * uSky + .46 * g) * (.45 + .55 * sh) + alb * L * .34 + vec3(1., .82, .5) * spec * g * 1.1;
         } else {
           c = alb * L * (thin ? 1.2 : 1.);
-          c += (vec3(1., .62, .28) * spec * g + vec3(.1, .22, .32) * spec * uSky) * (m < 3.5 && m > 2.5 ? .35 : .7);
+          c += (vec3(1., .62, .28) * spec * g + vec3(.1, .22, .32) * spec * uSky) * (m < 3.5 && m > 2.5 ? .35 : m > 8.5 ? .1 : .7);
           c += fr * (m > 1.5 && m < 2.5 ? alb * 1.6 : vec3(.5, .22, .08) * .25) * g * sh; // silk sheen and lamp rim
           if (thin) c += alb * vec3(1., .5, .2) * g * .12 * sh; // light through petals and leaves
         }
@@ -586,7 +738,7 @@ export function createWorld(canvas, { small, calm }) {
   const ceil = decal(ceilTex, false);
   for (let i = 0; i < 6; i++) for (let j = -1; j <= 1; j++) { const p = new T.Mesh(new T.PlaneGeometry(j ? 4.6 : 6.4, 5.3).rotateX(Math.PI / 2), ceil); p.position.set(j * 5.95, 7.3, -11 - i * 6); scene.add(p); groups.hall.push(p); }
 
-  /* ---------- Sculpted models: museum scans and a carved elephant ---------- */
+  /* ---------- Sculpted models: museum scans ---------- */
   const unpack = (str, Type) => { const bin = atob(str), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new Type(bytes.buffer); };
   const loading = [];
   const picture = (src, srgb) => { const img = new Image(), t = new T.Texture(img); img.src = src; t.flipY = false; t.anisotropy = 4; loading.push(img.decode().then(() => { t.needsUpdate = true; renderer.initTexture(t); })); return t; };
@@ -633,8 +785,8 @@ export function createWorld(canvas, { small, calm }) {
         scene.add(o); groups[set].push(o); if (!mirror) extras[set].push(o);
       }
     };
-    const el = load('elephant'), ga = load('ganesha'), na = load('nataraja');
-    for (const x of [-1, 1]) place('court', el, 1, [x * 2.5, 3.5, 11], [x * 5.4, 0.5, 6.9], Math.PI / 2 - x * 0.3, 3.7, 0);
+    const lion = load('lion'), ga = load('ganesha'), na = load('nataraja');
+    for (const x of [-1, 1]) place('court', lion, 1, [x * 2.5, 4.5, 12], [x * LION.x, 1.29, LION.z], -x * 0.22, LION.h, 0);
     for (const [set, m, at_, plane] of [['court', ga, SHRINES.ganesha, 0], ['tank', na, SHRINES.nataraja, WATER]]) {
       const [x, y, z] = at_.p, f = [Math.sin(at_.turn), Math.cos(at_.turn)];
       place(set, m, 0, [x + f[0] * 2.6, y + 3.6, z + f[1] * 2.6], [x, y + 1.38, z], at_.turn, at_.h, plane);
@@ -667,8 +819,8 @@ export function createWorld(canvas, { small, calm }) {
 
   /* ---------- The names, in gold letters taller than a person ---------- */
   const font = new Font(letters);
-  const words = ['Aaradhya', '&', 'Vihaan'].map((w) => {
-    const g = new T.ExtrudeGeometry(font.generateShapes(w, 2.3), { depth: 0.42, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.05, bevelSegments: 3, curveSegments: 7 });
+  const words = ['Amit', '&', 'Supriya'].map((w) => {
+    const g = new T.ExtrudeGeometry(font.generateShapes(w, 3.3), { depth: 0.34, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.05, bevelSegments: 3, curveSegments: 7 });
     g.computeBoundingBox(); const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, 0, 0);
     const k = new Kit(); k.add(g, '#ffbf45', [0, 0, 0], 1, [0, 0, 0], 8, 0);
     const m = new T.Mesh(k.build(), solid), r = new T.Mesh(m.geometry, groups.hall[1].material); r.scale.y = -1; const o = new T.Group(); o.add(m, r); o.userData.w = b.max.x - b.min.x; scene.add(o); return o;
@@ -676,7 +828,7 @@ export function createWorld(canvas, { small, calm }) {
 
   /* ---------- Camera path: t is the chapter number ---------- */
   const keys = [
-    { t: 0, p: [0, 2.6, 38], l: [0, 9.6, 0], f: 54, q: { p: [0, 2.6, 39], l: [0, 9.4, 0], f: 80 } },
+    { t: 0, p: [0, 2.6, 38], l: [0, 10.9, 0], f: 58, q: { p: [0, 2.6, 39], l: [0, 9.4, 0], f: 80 } },
     { t: 0.55, p: [0, 10, 30], l: [0, 4, 8], f: 52 },
     { t: 1, p: [-3.3, 3.7, 21.4], l: [-6.1, 2.3, 15.5], f: 48, s: 0.2, q: { p: [-4.6, 3.6, 21.4], l: [-7.4, 2.1, 15.5], f: 62 } },
     { t: 1.55, p: [0, 5, 19], l: [0, 5, 0], f: 54 },
@@ -689,10 +841,10 @@ export function createWorld(canvas, { small, calm }) {
     { t: 5, p: [0, 2.4, -63.5], l: [0, 3.6, TANK], f: 52, s: 0.2, q: { p: [0, 2.6, -58], l: [0, 3.6, TANK], f: 66 } },
     { t: 5.5, p: [9, 1.1, -60], l: [0, 4, TANK], f: 52 },
     { t: 6, p: [19.5, 1.5, -63], l: [6, 3, TANK - 1], f: 50, s: -0.16, q: { p: [19, 2.2, -61], l: [11.5, 1.6, -71], f: 62 } },
-    { t: 6.5, p: [32, 11, -80], l: [0, 4, -70], f: 50 },
-    { t: 7, p: [44, 26, -108], l: [0, 5, -46], f: 46, s: 0.17, q: { p: [42, 32, -112], l: [0, 6, -52], f: 60 } },
-    { t: 8, p: [50, 33, -112], l: [0, 27, -30], f: 50, q: { p: [50, 36, -114], l: [0, 26, -30], f: 64 } },
-    { t: 9, p: [52, 38, -112], l: [0, 44, -30], f: 50 },
+    { t: 6.5, p: [38, 12, -92], l: [0, 12, -62], f: 52 },
+    { t: 7, p: [56, 27, -128], l: [0, 22, -44], f: 46, s: 0.19, q: { p: [50, 27, -128], l: [0, 16, -44], f: 64 } },
+    { t: 8, p: [62, 36, -130], l: [0, 46, -34], f: 52, q: { p: [56, 36, -132], l: [0, 30, -34], f: 64 } },
+    { t: 9, p: [64, 42, -130], l: [0, 62, -34], f: 52 },
   ];
   let tall = false;
   const upright = matchMedia('(orientation: portrait)');
@@ -712,8 +864,8 @@ export function createWorld(canvas, { small, calm }) {
     renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); camera.aspect = W / H;
     if (stands) { const l = groups.court[1].geometry.attributes.aL; for (let i = lit[0]; i < lit[1]; i++) l.setX(i, tall ? 0.6 : 0); l.needsUpdate = true; }
     const k = tall ? Math.min(0.72, W / H * 1.36) : Math.min(1, W / H * 0.66);
-    if (tall) { [[4.55, 0], [2.85, -0.1], [1.05, 0]].forEach(([y, x], i) => { words[i].children[0].position.set(0, y, 0); words[i].children[1].position.set(0, -y, 0); words[i].position.set(x, 0, 21); words[i].userData.s = k * 1.42; }); }
-    else { const gap = 0.75, total = words.reduce((s, w) => s + w.userData.w, gap * 2); let x = -total / 2; words.forEach((w) => { w.children.forEach((c, i) => c.position.set(0, i ? -0.85 : 0.85, 0)); w.position.set((x + w.userData.w / 2) * k, 0, 21); w.scale.setScalar(k); x += w.userData.w + gap; }); }
+    if (tall) { [[5.55, 0], [3.2, -0.1], [1.2, 0]].forEach(([y, x], i) => { words[i].children[0].position.set(0, y, 0); words[i].children[1].position.set(0, -y, 0); words[i].position.set(x, 0, 21); words[i].userData.s = k * 1.42; }); }
+    else { const gap = 0.75, total = words.reduce((s, w) => s + w.userData.w, gap * 2); let x = -total / 2; words.forEach((w) => { w.children.forEach((c, i) => c.position.set(0, i ? -1.35 : 1.35, 0)); w.position.set((x + w.userData.w / 2) * k, 0, 21); w.scale.setScalar(k); x += w.userData.w + gap; }); }
   };
   ratio = Math.min(devicePixelRatio, cap); resize();
 
@@ -732,7 +884,7 @@ export function createWorld(canvas, { small, calm }) {
     U.uPx.value = (H * ratio) / (2 * Math.tan((v[6] * Math.PI) / 360));
     // draw only the part of the temple that can be seen
     const z = v[2], high = v[1] > 9 && z < -50, show = (n, on, mir) => { groups[n].forEach((o) => { o.visible = on; }); groups[n].mirror.forEach((o) => { o.visible = on && mir; }); };
-    show('court', z > -4 || t > 5.2, shine && z > 0); if (stands) stands.visible = tall && groups.court[0].visible; show('hall', z < 26 || state.intro < 1, shine && z > -46 && z < 20); show('tank', z < 6, z < -30);
+    show('court', z > -4 || t > 5.2, shine && z > 0); if (stands) stands.visible = tall && groups.court[0].visible; show('hall', t < 6.2, shine && z > -46 && z < 20); show('tank', z < 6, z < -30);
     // on a phone the letters would fill the screen as the camera passes over them, so they shrink away first
     const left = tall ? 1 - Math.min(1, Math.max(0, (t - 0.03) / 0.2)) : 1;
     if (tall) words.forEach((w) => w.scale.setScalar(Math.max(0.001, w.userData.s * left * left * (3 - 2 * left))));
@@ -746,7 +898,7 @@ export function createWorld(canvas, { small, calm }) {
     const depth = new T.ShaderMaterial({ side: T.DoubleSide,
       vertexShader: 'attribute vec4 aMat; varying float vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: 'uniform float uTop; varying float vY; void main(){ if (vY > uTop) discard; gl_FragColor = vec4(1.); }', uniforms: { uTop: { value: 99 } } });
-    [['court', [0, 0, 16], [0.45, 0.72, 0.52], 34, 99], ['hall', [0, 0, -28], [0.4, 0.85, 0.34], 25, 5.4], ['tank', [0, 0, -82], [-0.42, 0.74, 0.52], 40, 99]].forEach(([name, c, dir, R, top], i) => {
+    [['court', [0, 0, 16], [0.45, 0.72, 0.52], 34, 99], ['hall', [0, 0, -28], [0.4, 0.85, 0.34], 25, 5.4], ['tank', [0, 0, -82], [-0.42, 0.74, 0.52], 40, 99], ['court', [0, 24, -27], [0.42, 0.62, -0.72], 36, 99]].forEach(([name, c, dir, R, top], i) => {
       const cam = new T.OrthographicCamera(-R, R, R, -R, 1, 180), centre = new T.Vector3(...c);
       cam.position.copy(centre).addScaledVector(new T.Vector3(...dir).normalize(), 80); cam.lookAt(centre); cam.updateMatrixWorld();
       const rt = new T.WebGLRenderTarget(SH, SH, { depthTexture: new T.DepthTexture(SH, SH) });

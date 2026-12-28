@@ -1,8 +1,9 @@
-@font-face { font-family: "Yeseva One"; font-weight: 400 700; src: url(assets/fonts/yeseva-one-latin-400-normal.woff2) format("woff2"); font-display: swap; unicode-range: U+0000-00FF, U+2018-201D; }
-@font-face { font-family: "Yeseva One"; font-weight: 500; src: url(assets/fonts/noto-serif-tamil-tamil-500-normal.woff2) format("woff2"); font-display: swap; unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC; }
-@font-face { font-family: "Yeseva One"; font-weight: 700; src: url(assets/fonts/noto-serif-tamil-tamil-700-normal.woff2) format("woff2"); font-display: swap; unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC; }
-@font-face { font-family: "EB Garamond"; font-weight: 400; src: url(assets/fonts/eb-garamond-latin-500-normal.woff2) format("woff2"); font-display: swap; }
-@font-face { font-family: "EB Garamond"; font-weight: 500 700; src: url(assets/fonts/eb-garamond-latin-600-normal.woff2) format("woff2"); font-display: swap; }
+/* size-adjust evens out how large the three faces look, so sizes below can be read as ordinary sizes */
+@font-face { font-family: "Great Vibes"; font-weight: 400 700; src: url(assets/fonts/great-vibes-latin-400-normal.woff2) format("woff2"); font-display: swap; size-adjust: 138%; }
+@font-face { font-family: "Marcellus"; font-weight: 400 700; src: url(assets/fonts/marcellus-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; font-weight: 400; src: url(assets/fonts/cormorant-garamond-latin-600-normal.woff2) format("woff2"); font-display: swap; size-adjust: 112%; }
+@font-face { font-family: "Cormorant Garamond"; font-weight: 500 700; src: url(assets/fonts/cormorant-garamond-latin-700-normal.woff2) format("woff2"); font-display: swap; size-adjust: 112%; }
+@font-face { font-family: "Noto Serif Oriya"; font-weight: 400 700; src: url(assets/fonts/noto-serif-oriya-oriya-500-normal.woff2) format("woff2"); font-display: swap; unicode-range: U+0964-0965, U+0B01-0B77, U+200C-200D, U+25CC; }
 
 :root {
   --night: #060d18;
@@ -10,15 +11,18 @@
   --soft: #e6d3b4;
   --gold: #ffbf45;
   --kumkum: #b4142f;
-  --display: "Yeseva One", Georgia, serif;
+  --script: "Great Vibes", "Noto Serif Oriya", cursive;
+  --display: "Marcellus", "Noto Serif Oriya", Georgia, serif;
+  --text: "Cormorant Garamond", "Noto Serif Oriya", Georgia, serif;
   --edge: clamp(24px, 6vw, 96px);
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 html { background: var(--night); -webkit-text-size-adjust: 100%; }
 html.lenis { height: auto; }
 .lenis-stopped, .is-sealed { overflow: hidden; }
-body { font: 400 clamp(1.125rem, 1rem + .3vw, 1.3125rem)/1.5 "EB Garamond", system-ui, sans-serif; color: var(--ivory); overflow-x: clip; }
-h1, h2, h3, .ta, .btn { font-family: var(--display); font-weight: 700; line-height: 1.15; text-wrap: balance; }
+body { font: 400 clamp(1.125rem, 1rem + .3vw, 1.3125rem)/1.5 var(--text); font-variant-numeric: lining-nums; color: var(--ivory); overflow-x: clip; }
+h1, h2, h3 { font-family: var(--script); font-weight: 400; line-height: 1.3; text-wrap: balance; }
+.od, .btn { font-family: var(--display); line-height: 1.15; text-wrap: balance; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
@@ -35,7 +39,7 @@ button { cursor: pointer; }
 /* ---------- Opening ---------- */
 #intro { position: fixed; inset: 0; z-index: 40; text-align: center; touch-action: none; }
 .intro-top { position: absolute; top: max(32px, 9vh); left: 24px; right: 24px; color: var(--soft); }
-.intro-top .ta { display: block; font-size: clamp(2rem, 1.2rem + 3vw, 3.5rem); color: var(--gold); margin-bottom: 8px; }
+.intro-top .od { display: block; font-size: clamp(2rem, 1.2rem + 3vw, 3.5rem); color: var(--gold); margin-bottom: 8px; }
 .halo { pointer-events: none; animation: halo 2.8s ease-out infinite; position: absolute; left: 50%; top: 42%; width: min(72vw, 46vh); aspect-ratio: 1; translate: -50% -50%; border: 1px solid rgb(255 191 69 / .55); border-radius: 50%; opacity: 0; }
 @keyframes halo { from { transform: scale(.35); opacity: .9; } to { transform: scale(1); opacity: 0; } }
 #skip { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; min-height: 44px; padding: 8px 16px; background: none; border: 0; color: var(--soft); text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
@@ -52,13 +56,12 @@ button { cursor: pointer; }
 .say > :nth-child(2) { transition-delay: .07s; } .say > :nth-child(3) { transition-delay: .14s; } .say > :nth-child(4) { transition-delay: .21s; } .say > :nth-child(n+5) { transition-delay: .28s; }
 .right { justify-content: flex-end; }
 h2 { font-size: clamp(2.25rem, 1.2rem + 3.2vw, 4.25rem); }
-.say > .ta { font-size: 1.5rem; color: var(--gold); }
+.say > .od { font-size: 1.5rem; color: var(--gold); }
 .say > .big { font-size: min(4.2vw, 3.75rem); line-height: 1.3; white-space: nowrap; }
 .rite h2 { font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.75rem); margin-top: -12px; }
 .when { display: flex; align-items: center; gap: 12px; line-height: 1.15; }
 .when b { font: 700 clamp(4rem, 2.5rem + 4vw, 7rem)/1 var(--display); color: var(--gold); }
 .meta { font: 700 1.25em/1.3 var(--display); }
-.wear { padding: 6px 16px; border-radius: 999px; background: var(--kumkum); text-shadow: none; font-weight: 500; }
 
 .hero { justify-content: center; text-align: center; }
 .hero .say { width: min(56rem, 100%); align-items: center; justify-content: flex-end; padding-bottom: max(32px, 6svh); }
@@ -66,19 +69,17 @@ h2 { font-size: clamp(2.25rem, 1.2rem + 3.2vw, 4.25rem); }
 .ch:first-child { min-height: 130vh; }
 .ch:first-child .say > * { transition-delay: .2s; }
 .families .say { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.families .say > div { flex: 1; max-width: 18rem; }
+.families .say > div { flex: 1; max-width: 19rem; }
+.say p { text-wrap: balance; }
 .families h2 { color: var(--gold); margin-bottom: 8px; }
 
-dl { display: grid; gap: 12px; }
-dl div { display: grid; grid-template-columns: 6em 1fr; gap: 16px; }
-dt { font-weight: 500; color: var(--gold); }
 .btn { text-align: center; display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 12px 32px; border: 0; border-radius: 999px; background: var(--gold); color: #2a0a08; font-size: 1.125rem; text-decoration: none; text-shadow: none; }
 
 .count .say { justify-content: center; }
 .count .say::before { inset: 15% -10%; }
 .days { font: 500 clamp(1.75rem, 1.2rem + 2vw, 3rem) var(--display); }
 .days b { font-size: clamp(8rem, 5rem + 14vw, 17rem); line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
-.rest { font-variant-numeric: tabular-nums; margin-top: 8px; }
+.rest { font-family: var(--display); font-variant-numeric: tabular-nums; margin-top: 8px; }
 
 /* ---------- RSVP ---------- */
 .rsvp { min-height: 100vh; justify-content: center; padding-block: 96px 0; }
@@ -108,10 +109,9 @@ textarea { resize: vertical; display: block; }
 #thanks p { margin: 16px 0 24px; }
 .link { background: none; border: 0; min-height: 44px; padding: 8px; text-decoration: underline; text-underline-offset: 4px; color: var(--gold); }
 footer { text-align: center; padding: 64px 24px 112px; color: var(--soft); text-shadow: 0 2px 10px #000; }
-footer p:first-child { font: 700 clamp(2rem, 1rem + 4vw, 4rem)/1.2 var(--display); color: var(--ivory); }
+footer p:first-child { font: 700 clamp(2rem, 1rem + 4vw, 4rem)/1.2 var(--script); color: var(--ivory); }
 
-footer .credit { margin-top: 32px; font: 400 .9rem/1.5 "EB Garamond", sans-serif; }
-footer a { color: inherit; pointer-events: auto; }
+footer .od { margin: 8px 0; font-size: 1.25rem; color: var(--gold); }
 
 /* ---------- Music ---------- */
 #music { position: fixed; z-index: 30; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); min-height: 48px; min-width: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgb(8 14 26 / .85); color: var(--ivory); border: 1px solid rgb(255 191 69 / .5); border-radius: 999px; font-size: 1rem; }
@@ -141,7 +141,6 @@ footer a { color: inherit; pointer-events: auto; }
   h2 { font-size: 2rem; }
   .choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .when { text-align: left; }
-  dl div { grid-template-columns: 1fr; gap: 0; }
   .hero .say::before { inset: 78% calc(50% - 50vw) 0; }
   .families .say { display: grid; grid-template-columns: 1fr 1fr; align-content: end; align-items: start; justify-items: center; gap: 16px; padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
   .families .say::before { inset: 60% calc(50% - 50vw) 0; background: linear-gradient(transparent, rgb(3 8 18 / .78) 32%, rgb(3 8 18 / .88)); }
@@ -158,15 +157,13 @@ footer a { color: inherit; pointer-events: auto; }
   .say { gap: 4px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
   .say::before, #venue .say::before, .families .say::before, .count .say::before { inset: auto calc(50% - 50vw) 0; height: 46%; background: linear-gradient(transparent, rgb(3 8 18 / .5) 40%, rgb(3 8 18 / .8)); opacity: 0; transition: opacity .6s; }
   .on .say::before { opacity: 1 !important; }
-  .say p, dl { font-size: .9688rem; line-height: 1.35; }
+  .say p { font-size: .9688rem; line-height: 1.35; }
   h2 { font-size: 1.5rem; }
-  .say > .ta { font-size: 1.125rem; }
-  #invitation .say > p:last-child { padding-right: 64px; }
+  .say > .od { font-size: 1.125rem; }
+  #invitation .say > p:last-child, .rite .say > p:last-child { padding-right: 64px; }
 
   .families .say { gap: 12px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .families h2 { margin-bottom: 2px; }
-  dl { gap: 6px; }
-  dl div { grid-template-columns: 4.6em 1fr; gap: 8px; }
   #venue .btn { min-height: 44px; padding: 8px 20px; margin-top: 6px; font-size: 1rem; }
   .count .say { justify-content: flex-end; gap: 0; }
   .days { font-size: 1.25rem; }
@@ -198,7 +195,6 @@ footer a { color: inherit; pointer-events: auto; }
   .rite .say > .big { grid-column: 2; font-size: min(6.4vw, 1.75rem); align-self: end; }
   .rite .say > h2 { grid-column: 2; font-size: 1.25rem; align-self: start; }
   .rite .say > .meta { font-size: 1.0625rem; margin-top: 4px; }
-  .rite .say > .wear { font-size: .875rem; padding: 4px 12px; margin-top: 4px; }
 }
 
 /* Phones held sideways: words beside the scenery, everything inside the short screen */
@@ -206,8 +202,8 @@ footer a { color: inherit; pointer-events: auto; }
   body { font-size: 1rem; }
   .ch { padding-inline: max(var(--edge), env(safe-area-inset-left)) max(var(--edge), env(safe-area-inset-right)); }
   .say { gap: 4px; padding-block: 12px; }
-  .say p, dl { font-size: .9688rem; line-height: 1.35; }
-  .say > .ta { font-size: 1.125rem; }
+  .say p { font-size: .9688rem; line-height: 1.35; }
+  .say > .od { font-size: 1.125rem; }
   h2 { font-size: 1.5rem; }
   .rite .say { align-content: center; }
   .rite .say > .big { font-size: min(3.2vw, 1.75rem); }
@@ -219,12 +215,10 @@ footer a { color: inherit; pointer-events: auto; }
   #venue .say { width: 46vw; }
   #venue h2 { font-size: 1.25rem; }
   #venue .btn { min-height: 44px; padding: 8px 20px; margin-top: 4px; font-size: 1rem; }
-  dl { gap: 4px; }
-  dl div { grid-template-columns: 4.6em 1fr; gap: 8px; }
   .days { font-size: 1.5rem; }
   .days b { font-size: 5rem; }
   .intro-top { top: 10px; }
-  .intro-top .ta { font-size: 1.5rem; margin-bottom: 0; }
+  .intro-top .od { font-size: 1.5rem; margin-bottom: 0; }
   .music-text { display: none; }
   #music { padding: 0; }
 }

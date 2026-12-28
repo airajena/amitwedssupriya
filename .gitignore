@@ -3,3 +3,4 @@ node_modules/
 # old fonts, no longer used
 assets/fonts/*alegreya*
 assets/fonts/*arima*
+.vercel

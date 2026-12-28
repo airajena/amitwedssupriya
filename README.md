@@ -1,9 +1,9 @@
 # Wedding invitation demo
 
-**Live demo:** https://3d-wedding-demo.vercel.app
+**Live demo:** https://amitwedssupriya.vercel.app
 
-A one-page invitation that walks through a lamp-lit South Indian temple in 3D (Three.js, GSAP, Lenis).
-The names, families, venue and times are placeholders, and the reply form sends nothing.
+The wedding invitation of Amit and Supriya (10 February 2027, Bhubaneswar). It walks through a lamp-lit temple in 3D, modelled in code after the Shree Jagannath temple at Puri (Three.js, GSAP, Lenis).
+The reply form sends nothing.
 
 ## Run
 
@@ -16,6 +16,6 @@ After editing `src/`, rebuild `assets/js/world.js` with `sh build.sh` (needs `th
 ## Credits
 
 - Nataraja and Ganesha 3D scans: Cleveland Museum of Art (CC0)
-- Carved elephant: Poly Haven (CC0)
-- Fonts: Yeseva One, Noto Serif Tamil, EB Garamond (licences in `assets/fonts`)
+- Temple lion (Bayon style, Musée Guimet): Three D Scans, no copyright claimed
+- Fonts: Great Vibes, Marcellus, Cormorant Garamond, Noto Serif Oriya (licences in `assets/fonts`)
 - Three.js (licence in `assets/js`), GSAP, ScrollTrigger, Lenis

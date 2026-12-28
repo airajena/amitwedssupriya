@@ -152,7 +152,7 @@
     return { days: Math.floor(s / 86400), hours: Math.floor(s / 3600) % 24, minutes: Math.floor(s / 60) % 60, seconds: s % 60 };
   };
   console.assert(JSON.stringify(until(0, 90061000)) === '{"days":1,"hours":1,"minutes":1,"seconds":1}', 'countdown maths');
-  const when = Date.parse('2027-12-12T07:30:00+05:30');
+  const when = Date.parse('2027-02-10T19:30:00+05:30');
   const cells = $$('[data-unit]');
   const tick = () => {
     const left = until(Date.now(), when);
@@ -196,7 +196,7 @@
     if (bad) { bad.focus(); return; }
     $('#thanks-title').textContent = attending === 'yes' ? `Thank you, ${name}` : `We will miss you, ${name}`;
     $('#thanks-text').textContent = attending === 'yes'
-      ? 'A leaf will be set for you. We look forward to seeing you in Thanjavur.'
+      ? 'We look forward to seeing you in Bhubaneswar.'
       : 'Thank you for letting us know. You will be in our thoughts on the day.';
     form.hidden = true;
     thanks.hidden = false;
